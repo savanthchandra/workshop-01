@@ -1,17 +1,77 @@
 import { useEffect, useMemo, useState } from 'react'
+import { benchSteps } from '../../bay/benchSteps'
 import { ROVER_PARTS } from '../../bay/rover'
 import { sfx } from '../../lib/sfx'
+import { useBench } from '../../store/useBench'
 import { useLab } from '../../store/useLab'
-import { STATUS_LABEL, type Status } from '../../types'
+import { STATUS_LABEL, type Part, type Status } from '../../types'
 import { PartImage } from '../PartImage'
 import { BayScene } from './BayScene'
 import { GoLive } from './GoLive'
 import type { LiveControls } from './RoverModel'
 
 type Mode = 'inspect' | 'assemble' | 'live'
-const ALL = new Set(ROVER_PARTS.map((p) => p.id))
+const ALL_ROVER = new Set(ROVER_PARTS.map((p) => p.id))
+
+// remember which project was on the turntable
+const SUBJECT_KEY = 'workshop-01-bay-subject'
+const loadSubject = () => {
+  try {
+    return localStorage.getItem(SUBJECT_KEY) ?? 'rover'
+  } catch {
+    return 'rover'
+  }
+}
+
+/** Armory card shown in the side panel for any part. */
+function PartCard({ part }: { part: Part }) {
+  const setStatus = useLab((s) => s.setStatus)
+  const selectInArmory = useLab((s) => s.select)
+  return (
+    <>
+      <div className="art">
+        <PartImage part={part} large />
+      </div>
+      <p className="notes">{part.description}</p>
+      {part.pins.length > 0 && (
+        <div className="sec">
+          <div className="label">Pinout</div>
+          <div className="pinout">
+            {part.pins.map((pin) => (
+              <span key={pin.name} style={{ display: 'contents' }}>
+                <span className="pn">{pin.name}</span>
+                <span>{pin.desc}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="sec">
+        <div className="label">Status in Armory</div>
+        <div className="status-toggle">
+          {(['untested', 'working', 'dead'] as Status[]).map((s) => (
+            <button key={s} className={`${s} ${part.status === s ? 'on' : ''}`} onClick={() => setStatus(part.id, s)}>
+              {STATUS_LABEL[s].toUpperCase()}
+            </button>
+          ))}
+        </div>
+      </div>
+      <button
+        className="btn"
+        style={{ marginTop: 14 }}
+        onClick={() => {
+          selectInArmory(part.id)
+          location.hash = 'armory'
+        }}
+      >
+        OPEN IN ARMORY ›
+      </button>
+    </>
+  )
+}
 
 export default function ProjectBay() {
+  const [subject, setSubjectState] = useState(loadSubject)
   const [mode, setMode] = useState<Mode>('inspect')
   const [explode, setExplode] = useState(0)
   const [selected, setSelected] = useState<string | null>(null)
@@ -23,11 +83,34 @@ export default function ProjectBay() {
   const [detailed, setDetailed] = useState(true)
   const [look, setLook] = useState<'holo' | 'real'>('holo')
   const parts = useLab((s) => s.parts)
-  const setStatus = useLab((s) => s.setStatus)
-  const selectInArmory = useLab((s) => s.select)
+  const projects = useBench((s) => s.projects)
+  const partsById = useMemo(() => new Map(parts.map((p) => [p.id, p])), [parts])
 
   // stable setter (useState's) so the drive controls don't reset on every re-render
   const setLive = setLiveState
+
+  const project = subject === 'rover' ? undefined : projects.find((p) => p.id === subject)
+  const isRover = !project
+
+  const setSubject = (id: string) => {
+    setSubjectState(id)
+    try {
+      localStorage.setItem(SUBJECT_KEY, id)
+    } catch {
+      /* private mode */
+    }
+    setSelected(null)
+    setStep(0)
+    setExplode(0)
+    if (id !== 'rover' && mode === 'live') setMode('inspect')
+    sfx.scan()
+  }
+
+  // if the chosen project was deleted, fall back to the rover
+  useEffect(() => {
+    if (subject !== 'rover' && !project) setSubject('rover')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subject, project])
 
   // battery drains while driving
   useEffect(() => {
@@ -36,11 +119,40 @@ export default function ProjectBay() {
     return () => clearInterval(t)
   }, [mode, live.speed])
 
-  const visible = useMemo(() => (mode === 'assemble' ? new Set(ROVER_PARTS.slice(0, step + 1).map((p) => p.id)) : ALL), [mode, step])
-  const incoming = mode === 'assemble' ? ROVER_PARTS[step].id : null
-  const focusId = mode === 'assemble' ? ROVER_PARTS[step].id : selected
-  const def = ROVER_PARTS.find((p) => p.id === focusId)
-  const armoryPart = def ? parts.find((p) => p.id === def.armoryId) : undefined
+  // ---- steps for the current subject
+  const bSteps = useMemo(() => (project ? benchSteps(project, partsById) : []), [project, partsById])
+  const stepCount = isRover ? ROVER_PARTS.length : bSteps.length
+  const curStep = Math.min(step, stepCount - 1)
+
+  // ---- what's visible
+  const roverVisible = useMemo(() => (mode === 'assemble' ? new Set(ROVER_PARTS.slice(0, curStep + 1).map((p) => p.id)) : ALL_ROVER), [mode, curStep])
+  const benchVisible = useMemo(() => {
+    if (mode !== 'assemble' || !project) return null
+    const s = new Set<string>()
+    bSteps.slice(0, curStep + 1).forEach((st) => (st.kind === 'board' || st.kind === 'part') && s.add(st.uid))
+    // once wiring starts every part is on the bench
+    if (bSteps[curStep]?.kind === 'wires') bSteps.forEach((st) => st.kind !== 'wires' && s.add(st.uid))
+    return s
+  }, [mode, project, bSteps, curStep])
+  const benchWired = useMemo(() => {
+    if (mode !== 'assemble' || !project) return null
+    const s = new Set<string>()
+    bSteps.slice(0, curStep + 1).forEach((st) => st.kind === 'wires' && s.add(st.uid))
+    if (bSteps[curStep]?.uid === '__done') project.placed.forEach((p) => s.add(p.uid))
+    return s
+  }, [mode, project, bSteps, curStep])
+
+  const focusId = mode === 'assemble' ? (isRover ? ROVER_PARTS[curStep].id : bSteps[curStep]?.uid ?? null) : selected
+
+  // ---- side panel data
+  const roverDef = isRover ? ROVER_PARTS.find((p) => p.id === focusId) : undefined
+  const focusPart: Part | undefined = isRover
+    ? roverDef && partsById.get(roverDef.armoryId)
+    : focusId && focusId !== 'board'
+      ? partsById.get(project!.placed.find((p) => p.uid === focusId)?.partId ?? '')
+      : undefined
+  const stepTitle = isRover ? roverDef?.name : bSteps[curStep]?.title
+  const stepText = isRover ? roverDef?.step : bSteps[curStep]?.text
 
   const pick = (id: string | null) => {
     if (mode === 'live') return
@@ -58,53 +170,87 @@ export default function ProjectBay() {
     if (m === 'live') setExplode(0)
   }
 
+  // left list items
+  const listItems: { id: string; name: string; armoryId?: string }[] = isRover
+    ? ROVER_PARTS.map((p) => ({ id: p.id, name: p.name, armoryId: p.armoryId }))
+    : [{ id: 'board', name: 'Arduino Uno' }, ...project!.placed.map((pl) => ({ id: pl.uid, name: partsById.get(pl.partId)?.name ?? 'Missing part', armoryId: pl.partId }))]
+
+  const titleName = isRover ? 'PICAR-B ROVER' : project!.name.toUpperCase()
+
   return (
     <>
       <div className="grid-bg" />
       <div className="bay">
         <aside className="panel rail bay-rail">
-          <div className="mode-tabs" role="tablist">
+          <div className="label" style={{ marginTop: 0 }}>On the turntable</div>
+          <select className="subject" value={subject} onChange={(e) => setSubject(e.target.value)} aria-label="Project to show">
+            <option value="rover">◈ PiCar-B Rover (3D model)</option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+
+          <div className="mode-tabs" role="tablist" style={{ marginTop: 10 }}>
             {(['inspect', 'assemble', 'live'] as Mode[]).map((m) => (
               <button key={m} role="tab" aria-selected={mode === m} className={mode === m ? 'on' : ''} onClick={() => go(m)}>
-                {m === 'inspect' ? '◎ INSPECT' : m === 'assemble' ? '⚙ ASSEMBLE' : '◉ GO LIVE'}
+                {m === 'inspect' ? '◎ INSPECT' : m === 'assemble' ? '⚙ ASSEMBLE' : isRover ? '◉ GO LIVE' : '▶ SIMULATE'}
               </button>
             ))}
           </div>
 
           {mode !== 'live' && (
             <>
-              <div className="label">{mode === 'assemble' ? `Build steps · ${step + 1}/${ROVER_PARTS.length}` : 'Rover parts · tap to scan'}</div>
+              <div className="label">
+                {mode === 'assemble' ? `Build steps · ${curStep + 1}/${stepCount}` : isRover ? 'Rover parts · tap to scan' : 'Parts on this project · tap to scan'}
+              </div>
               <div className="bay-list">
-                {ROVER_PARTS.map((p, i) => {
-                  const st = parts.find((x) => x.id === p.armoryId)?.status
-                  const done = mode === 'assemble' && i < step
-                  const cur = mode === 'assemble' ? i === step : selected === p.id
-                  return (
-                    <button
-                      key={p.id}
-                      className={`rail-opt ${cur ? 'on' : ''} ${done ? 'done' : ''}`}
-                      onClick={() => (mode === 'assemble' ? setStep(i) : pick(p.id))}
-                      onMouseEnter={() => setHovered(p.id)}
-                      onMouseLeave={() => setHovered(null)}
-                    >
-                      <span>
-                        <span className="mono dim" style={{ fontSize: 10, marginRight: 6 }}>
-                          {done ? '✓' : String(i + 1).padStart(2, '0')}
+                {mode === 'assemble'
+                  ? (isRover ? ROVER_PARTS.map((p) => p.name) : bSteps.map((s) => s.title)).map((name, i) => (
+                      <button key={i} className={`rail-opt ${i === curStep ? 'on' : ''} ${i < curStep ? 'done' : ''}`} onClick={() => setStep(i)}>
+                        <span>
+                          <span className="mono dim" style={{ fontSize: 10, marginRight: 6 }}>
+                            {i < curStep ? '✓' : String(i + 1).padStart(2, '0')}
+                          </span>
+                          {name}
                         </span>
-                        {p.name}
-                      </span>
-                      {mode === 'inspect' && st && <span className={`dot ${st === 'working' ? 'green' : st === 'dead' ? 'red' : 'amber'}`} />}
-                    </button>
-                  )
-                })}
+                      </button>
+                    ))
+                  : listItems.map((p, i) => {
+                      const st = p.armoryId ? partsById.get(p.armoryId)?.status : undefined
+                      return (
+                        <button
+                          key={p.id}
+                          className={`rail-opt ${selected === p.id ? 'on' : ''}`}
+                          onClick={() => pick(p.id)}
+                          onMouseEnter={() => setHovered(p.id)}
+                          onMouseLeave={() => setHovered(null)}
+                        >
+                          <span>
+                            <span className="mono dim" style={{ fontSize: 10, marginRight: 6 }}>
+                              {String(i + 1).padStart(2, '0')}
+                            </span>
+                            {p.name}
+                          </span>
+                          {st && <span className={`dot ${st === 'working' ? 'green' : st === 'dead' ? 'red' : 'amber'}`} />}
+                        </button>
+                      )
+                    })}
               </div>
             </>
           )}
           {mode === 'live' && (
             <div className="live-hint">
-              <div className="label">Go live</div>
-              <p>Drive the hologram with the pad or W A S D. Wheels spin, front wheels steer and the camera head pans and tilts.</p>
-              <p className="dim">The real connection comes once the Raspberry Pi 3B+ is installed: the rover will run its own control server on your Wi-Fi.</p>
+              <div className="label">{isRover ? 'Go live' : 'Simulate'}</div>
+              {isRover ? (
+                <>
+                  <p>Drive the hologram with the pad or W A S D. Wheels spin, front wheels steer and the camera head pans and tilts.</p>
+                  <p className="dim">The real connection comes once the Raspberry Pi 3B+ is installed: the rover will run its own control server on your Wi-Fi.</p>
+                </>
+              ) : (
+                <p>Run this project's real code on the Workbench with Holo-Sim.</p>
+              )}
             </div>
           )}
         </aside>
@@ -113,39 +259,48 @@ export default function ProjectBay() {
           <div className="wall-head">
             <div>
               <h1>
-                PROJECT BAY <span className="dim" style={{ fontSize: 14 }}>/ PICAR-B ROVER</span>
+                PROJECT BAY <span className="dim" style={{ fontSize: 14 }}>/ {titleName}</span>
               </h1>
               <div className="label" style={{ marginTop: 4 }}>
-                {mode === 'live' ? 'Simulated drive · hologram responds to the controls' : 'Drag to orbit · scroll to zoom · tap a part'}
+                {mode === 'live' && isRover ? 'Simulated drive · hologram responds to the controls' : 'Drag to orbit · scroll to zoom · tap a part'}
               </div>
             </div>
           </div>
           <div className="bay-canvas panel">
             <BayScene
+              key={subject} // fresh camera framing for each project
               explode={explode}
-              visible={visible}
-              incoming={incoming}
+              visible={roverVisible}
+              incoming={mode === 'assemble' && isRover ? ROVER_PARTS[curStep].id : null}
               selected={focusId}
               hovered={hovered}
               onHover={setHovered}
               onSelect={pick}
-              live={mode === 'live' ? live : null}
+              live={mode === 'live' && isRover ? live : null}
               autoRotate={mode === 'inspect' && !selected && !hovered}
               detailed={detailed}
               look={look}
+              bench={project ? { project, partsById, visible: benchVisible, wired: benchWired } : undefined}
             />
-            <div className="view-toggles">
-              <div className="seg">
-                <button className={detailed ? 'on' : ''} onClick={() => setDetailed(true)}>DETAILED</button>
-                <button className={!detailed ? 'on' : ''} onClick={() => setDetailed(false)}>SIMPLE</button>
+            {isRover && (
+              <div className="view-toggles">
+                <div className="seg">
+                  <button className={detailed ? 'on' : ''} onClick={() => setDetailed(true)}>DETAILED</button>
+                  <button className={!detailed ? 'on' : ''} onClick={() => setDetailed(false)}>SIMPLE</button>
+                </div>
+                <div className="seg">
+                  <button className={look === 'holo' ? 'on' : ''} onClick={() => setLook('holo')} disabled={!detailed}>HOLO</button>
+                  <button className={look === 'real' ? 'on' : ''} onClick={() => setLook('real')} disabled={!detailed}>REAL</button>
+                </div>
               </div>
-              <div className="seg">
-                <button className={look === 'holo' ? 'on' : ''} onClick={() => setLook('holo')} disabled={!detailed}>HOLO</button>
-                <button className={look === 'real' ? 'on' : ''} onClick={() => setLook('real')} disabled={!detailed}>REAL</button>
+            )}
+            {hovered && <div className="bay-tip mono">{listItems.find((p) => p.id === hovered)?.name}</div>}
+            {project && project.placed.length === 0 && (
+              <div className="empty" style={{ position: 'absolute', inset: 0, paddingTop: '30%' }}>
+                THIS PROJECT HAS NO PARTS YET · ADD SOME ON THE WORKBENCH
               </div>
-            </div>
-            {hovered && <div className="bay-tip mono">{ROVER_PARTS.find((p) => p.id === hovered)?.name}</div>}
-            {mode !== 'live' && (
+            )}
+            {!(mode === 'live' && isRover) && (
               <div className="explode-bar">
                 <span className="label" style={{ margin: 0 }}>Assemble</span>
                 <input type="range" min={0} max={1} step={0.01} value={explode} onChange={(e) => setExplode(Number(e.target.value))} aria-label="Explode view" />
@@ -157,82 +312,69 @@ export default function ProjectBay() {
 
         <aside className="panel corners detail bay-side">
           <span className="cnr" />
-          {mode === 'live' ? (
+          {mode === 'live' && isRover ? (
             <GoLive live={live} setLive={setLive} maxSpeed={maxSpeed} setMaxSpeed={setMaxSpeed} battery={battery} />
-          ) : def ? (
-            <div key={def.id}>
-              <div className="label c">{mode === 'assemble' ? `◉ STEP ${step + 1} OF ${ROVER_PARTS.length}` : `◉ SCANNING · ${def.armoryId.toUpperCase()}`}</div>
-              <h2>{def.name.toUpperCase()}</h2>
-              {mode === 'assemble' && (
-                <>
-                  <p className="step-text">{def.step}</p>
-                  <div className="row-btns">
-                    <button className="btn" disabled={step === 0} onClick={() => setStep((s) => Math.max(0, s - 1))}>
-                      ‹ BACK
-                    </button>
-                    <button
-                      className="btn solid"
-                      onClick={() => {
-                        sfx.confirm()
-                        setStep((s) => Math.min(ROVER_PARTS.length - 1, s + 1))
-                      }}
-                      disabled={step === ROVER_PARTS.length - 1}
-                    >
-                      {step === ROVER_PARTS.length - 1 ? 'ROVER COMPLETE ✓' : 'NEXT STEP ›'}
-                    </button>
-                  </div>
-                  <p className="mono dim" style={{ fontSize: 10, marginTop: 10 }}>
-                    Suggested order. Follow the official Adeept PiCar-B (Motor HAT V2.0) manual for exact screws and cables.
-                  </p>
-                </>
+          ) : mode === 'live' && project ? (
+            <div className="idle">
+              <div className="label c">▶ HOLO-SIM</div>
+              <h2>{project.name.toUpperCase()}</h2>
+              <p className="dim" style={{ maxWidth: 280 }}>
+                Run the real Arduino code for this project on the Workbench: LEDs glow, buzzers beep and sensors get sliders.
+              </p>
+              <button
+                className="btn solid"
+                onClick={() => {
+                  useBench.getState().setActive(project.id)
+                  location.hash = 'workbench'
+                }}
+              >
+                ▶ RUN IN HOLO-SIM
+              </button>
+            </div>
+          ) : mode === 'assemble' && stepTitle ? (
+            <div key={`${subject}-${curStep}`}>
+              <div className="label c">◉ STEP {curStep + 1} OF {stepCount}</div>
+              <h2>{stepTitle.toUpperCase()}</h2>
+              <p className="step-text">{stepText}</p>
+              <div className="row-btns">
+                <button className="btn" disabled={curStep === 0} onClick={() => setStep((s) => Math.max(0, s - 1))}>
+                  ‹ BACK
+                </button>
+                <button
+                  className="btn solid"
+                  onClick={() => {
+                    sfx.confirm()
+                    setStep((s) => Math.min(stepCount - 1, s + 1))
+                  }}
+                  disabled={curStep === stepCount - 1}
+                >
+                  {curStep === stepCount - 1 ? 'COMPLETE ✓' : 'NEXT STEP ›'}
+                </button>
+              </div>
+              {isRover && (
+                <p className="mono dim" style={{ fontSize: 10, marginTop: 10 }}>
+                  Suggested order. Follow the official Adeept PiCar-B (Motor HAT V2.0) manual for exact screws and cables.
+                </p>
               )}
-              {armoryPart && (
-                <>
-                  <div className="art">
-                    <PartImage part={armoryPart} large />
-                  </div>
-                  <p className="notes">{armoryPart.description}</p>
-                  {armoryPart.pins.length > 0 && (
-                    <div className="sec">
-                      <div className="label">Pinout</div>
-                      <div className="pinout">
-                        {armoryPart.pins.map((pin) => (
-                          <span key={pin.name} style={{ display: 'contents' }}>
-                            <span className="pn">{pin.name}</span>
-                            <span>{pin.desc}</span>
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                  <div className="sec">
-                    <div className="label">Status in Armory</div>
-                    <div className="status-toggle">
-                      {(['untested', 'working', 'dead'] as Status[]).map((s) => (
-                        <button key={s} className={`${s} ${armoryPart.status === s ? 'on' : ''}`} onClick={() => setStatus(armoryPart.id, s)}>
-                          {STATUS_LABEL[s].toUpperCase()}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <button
-                    className="btn"
-                    style={{ marginTop: 14 }}
-                    onClick={() => {
-                      selectInArmory(armoryPart.id)
-                      location.hash = 'armory'
-                    }}
-                  >
-                    OPEN IN ARMORY ›
-                  </button>
-                </>
-              )}
+              {focusPart && <PartCard part={focusPart} />}
+            </div>
+          ) : focusId === 'board' ? (
+            <div key="board">
+              <div className="label c">◉ SCANNING · BOARD</div>
+              <h2>ARDUINO UNO</h2>
+              <p className="notes">The brain of this project. Lit pins are the ones this project uses; the code runs on it in Holo-Sim and on the real board.</p>
+            </div>
+          ) : focusPart ? (
+            <div key={focusId}>
+              <div className="label c">◉ SCANNING · {focusPart.id.toUpperCase()}</div>
+              <h2>{(isRover ? roverDef?.name : focusPart.name)?.toUpperCase()}</h2>
+              <PartCard part={focusPart} />
             </div>
           ) : (
             <div className="idle">
               <div className="label">TAP A PART OR PICK ONE FROM THE LIST</div>
               <p className="dim" style={{ maxWidth: 260 }}>
-                Slide <b className="c">Explode</b> to pull the rover apart, or switch to <b className="c">Assemble</b> for a step-by-step build.
+                Slide <b className="c">Explode</b> to pull it apart, or switch to <b className="c">Assemble</b> for a step-by-step build.
               </p>
             </div>
           )}

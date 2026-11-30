@@ -2,6 +2,9 @@ import { OrbitControls, Sparkles, useGLTF } from '@react-three/drei'
 import { Canvas, useFrame } from '@react-three/fiber'
 import { Component, Suspense, useMemo, useRef, type ReactNode } from 'react'
 import * as THREE from 'three'
+import type { Project } from '../../bench/types'
+import type { Part } from '../../types'
+import { BenchModel } from './BenchModel'
 import type { Look } from './DetailPart'
 import { RoverModel, type LiveControls } from './RoverModel'
 
@@ -20,6 +23,8 @@ interface Props {
   autoRotate: boolean
   detailed: boolean
   look: Look
+  /** a Workbench project to show instead of the rover */
+  bench?: { project: Project; partsById: Map<string, Part>; visible: Set<string> | null; wired: Set<string> | null }
 }
 
 /** Falls back to the simple model if the Blender file can't load. */
@@ -86,12 +91,15 @@ function Platform({ live }: { live: LiveControls | null }) {
 export function BayScene(p: Props) {
   return (
     <Canvas
-      camera={{ position: [6, 3.8, 6], fov: 40 }}
+      // circuits are flat and wide, so look down at them a bit more than at the rover
+      camera={{ position: p.bench ? [0.4, 4.6, 5.4] : [6, 3.8, 6], fov: 40 }}
       dpr={[1, 2]}
-      gl={{ antialias: true, alpha: true }}
+      // opaque background: additive hologram pictures (black = invisible) need something solid to add onto
+      gl={{ antialias: true, alpha: false }}
       onPointerMissed={() => p.onSelect(null)}
     >
-      <fog attach="fog" args={['#02060c', 7, 16]} />
+      <color attach="background" args={['#030d17']} />
+      <fog attach="fog" args={['#030d17', 7, 16]} />
       <ambientLight intensity={0.6} />
       {/* soft fill so true colours read well in REAL mode */}
       <hemisphereLight args={['#dff6ff', '#1a2630', p.detailed && p.look === 'real' ? 1.6 : 0]} />
@@ -99,7 +107,19 @@ export function BayScene(p: Props) {
       <pointLight position={[-3, 2, -2]} intensity={6} color="#3fe0ff" distance={10} />
       <Platform live={p.live} />
       <group position={[0, 0.02, 0]}>
-        {p.detailed ? (
+        {p.bench ? (
+          <BenchModel
+            project={p.bench.project}
+            partsById={p.bench.partsById}
+            explode={p.explode}
+            visible={p.bench.visible}
+            wired={p.bench.wired}
+            selected={p.selected}
+            hovered={p.hovered}
+            onHover={p.onHover}
+            onSelect={(id) => p.onSelect(id)}
+          />
+        ) : p.detailed ? (
           <ModelBoundary fallback={<RoverModel {...p} />}>
             <Suspense fallback={<RoverModel {...p} />}>
               <DetailedRover {...p} />
@@ -112,7 +132,7 @@ export function BayScene(p: Props) {
       <Sparkles count={60} scale={[6, 3, 6]} position={[0, 1.5, 0]} size={2} speed={0.3} color="#3fe0ff" opacity={0.5} />
       <OrbitControls
         makeDefault
-        target={[0, 0.75, 0]}
+        target={p.bench ? [0, 0.2, 0.3] : [0, 0.75, 0]}
         enableDamping
         autoRotate={p.autoRotate}
         autoRotateSpeed={0.8}

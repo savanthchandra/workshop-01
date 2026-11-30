@@ -619,3 +619,8 @@ button { cursor: pointer; background: none; border: none; }
   .mode-tabs { grid-template-columns: repeat(3, 1fr); }
   .mode-tabs button { text-align: center; padding: 0 4px; font-size: 9px; }
 }
+.view-toggles { position: absolute; top: 12px; right: 12px; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+.seg { display: flex; border: 1px solid var(--line-hi); border-radius: 6px; overflow: hidden; background: rgba(2, 10, 18, .85); }
+.seg button { padding: 6px 10px; font-family: var(--f-display); font-size: 9px; letter-spacing: .14em; color: var(--dim); }
+.seg button.on { color: #02101a; background: var(--cyan); }
+.seg button:disabled { opacity: .35; }

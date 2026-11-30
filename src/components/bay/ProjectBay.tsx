@@ -20,6 +20,8 @@ export default function ProjectBay() {
   const [live, setLiveState] = useState<LiveControls>({ speed: 0, steer: 0, pan: 0, tilt: 0, led: '#ff3355' })
   const [maxSpeed, setMaxSpeed] = useState(0.6)
   const [battery, setBattery] = useState(86)
+  const [detailed, setDetailed] = useState(true)
+  const [look, setLook] = useState<'holo' | 'real'>('holo')
   const parts = useLab((s) => s.parts)
   const setStatus = useLab((s) => s.setStatus)
   const selectInArmory = useLab((s) => s.select)
@@ -129,7 +131,19 @@ export default function ProjectBay() {
               onSelect={pick}
               live={mode === 'live' ? live : null}
               autoRotate={mode === 'inspect' && !selected && !hovered}
+              detailed={detailed}
+              look={look}
             />
+            <div className="view-toggles">
+              <div className="seg">
+                <button className={detailed ? 'on' : ''} onClick={() => setDetailed(true)}>DETAILED</button>
+                <button className={!detailed ? 'on' : ''} onClick={() => setDetailed(false)}>SIMPLE</button>
+              </div>
+              <div className="seg">
+                <button className={look === 'holo' ? 'on' : ''} onClick={() => setLook('holo')} disabled={!detailed}>HOLO</button>
+                <button className={look === 'real' ? 'on' : ''} onClick={() => setLook('real')} disabled={!detailed}>REAL</button>
+              </div>
+            </div>
             {hovered && <div className="bay-tip mono">{ROVER_PARTS.find((p) => p.id === hovered)?.name}</div>}
             {mode !== 'live' && (
               <div className="explode-bar">

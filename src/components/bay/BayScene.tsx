@@ -1,8 +1,11 @@
-import { OrbitControls, Sparkles } from '@react-three/drei'
+import { OrbitControls, Sparkles, useGLTF } from '@react-three/drei'
 import { Canvas, useFrame } from '@react-three/fiber'
-import { useRef } from 'react'
+import { Component, Suspense, useMemo, useRef, type ReactNode } from 'react'
 import * as THREE from 'three'
+import type { Look } from './DetailPart'
 import { RoverModel, type LiveControls } from './RoverModel'
+
+const MODEL_URL = '/models/picar-b.glb'
 
 interface Props {
   explode: number
@@ -14,6 +17,32 @@ interface Props {
   onSelect: (id: string | null) => void
   live: LiveControls | null
   autoRotate: boolean
+  detailed: boolean
+  look: Look
+}
+
+/** Falls back to the simple model if the Blender file can't load. */
+class ModelBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children
+  }
+}
+
+/** Rover built from the Blender export: picks out the `part_<id>` nodes. */
+function DetailedRover(p: Props) {
+  const gltf = useGLTF(MODEL_URL)
+  const detail = useMemo(() => {
+    const out: Record<string, THREE.Object3D> = {}
+    gltf.scene.traverse((o) => {
+      if (o.name.startsWith('part_')) out[o.name.slice(5)] = o
+    })
+    return out
+  }, [gltf])
+  return <RoverModel {...p} detail={detail} />
 }
 
 /** Glowing turntable. In go-live mode the floor grid scrolls under the rover to show motion. */
@@ -63,11 +92,21 @@ export function BayScene(p: Props) {
     >
       <fog attach="fog" args={['#02060c', 7, 16]} />
       <ambientLight intensity={0.6} />
+      {/* soft fill so true colours read well in REAL mode */}
+      <hemisphereLight args={['#dff6ff', '#1a2630', p.detailed && p.look === 'real' ? 1.6 : 0]} />
       <directionalLight position={[4, 6, 3]} intensity={1.2} color="#bfefff" />
       <pointLight position={[-3, 2, -2]} intensity={6} color="#3fe0ff" distance={10} />
       <Platform live={p.live} />
       <group position={[0, 0.02, 0]}>
-        <RoverModel {...p} onSelect={(id) => p.onSelect(id)} />
+        {p.detailed ? (
+          <ModelBoundary fallback={<RoverModel {...p} />}>
+            <Suspense fallback={<RoverModel {...p} />}>
+              <DetailedRover {...p} />
+            </Suspense>
+          </ModelBoundary>
+        ) : (
+          <RoverModel {...p} />
+        )}
       </group>
       <Sparkles count={60} scale={[6, 3, 6]} position={[0, 1.5, 0]} size={2} speed={0.3} color="#3fe0ff" opacity={0.5} />
       <OrbitControls

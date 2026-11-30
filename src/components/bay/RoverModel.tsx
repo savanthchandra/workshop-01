@@ -3,6 +3,7 @@ import { useFrame, type ThreeEvent } from '@react-three/fiber'
 import { useMemo, useRef, type ReactNode } from 'react'
 import * as THREE from 'three'
 import { ROVER_PARTS } from '../../bay/rover'
+import { DetailPart, type Look } from './DetailPart'
 
 export interface LiveControls {
   speed: number // -1..1
@@ -23,6 +24,17 @@ interface Props {
   onHover: (id: string | null) => void
   onSelect: (id: string) => void
   live: LiveControls | null
+  /** Blender parts by id (from picar-b.glb); missing ids fall back to the simple shapes */
+  detail?: Record<string, THREE.Object3D>
+  look?: Look
+}
+
+// head parts are modelled in world space in Blender; these move them into the moving head groups
+const HEAD_OFFSET: Record<string, [number, number, number]> = {
+  pan: [-0.7, -1.08, 0],
+  tilt: [-0.7, -1.52, 0],
+  ultra: [-0.7, -1.52, 0],
+  camera: [-0.7, -1.52, 0],
 }
 
 const CYAN = new THREE.Color('#3fe0ff')
@@ -55,7 +67,7 @@ function Cyl({ r, h, pos, rot, tone, seg = 24, edge }: { r: number; h: number; p
 }
 
 /** A wheel: tyre + hub, spins around its axle (z). */
-function Wheel({ pos, r, w, spin, steer = 0, edge }: { pos: [number, number, number]; r: number; w: number; spin: React.MutableRefObject<number>; steer?: number; edge: THREE.Color }) {
+function Wheel({ pos, r, w, spin, steer = 0, edge, src, look }: { pos: [number, number, number]; r: number; w: number; spin: React.MutableRefObject<number>; steer?: number; edge: THREE.Color; src?: THREE.Object3D; look?: Look }) {
   const ref = useRef<THREE.Group>(null)
   useFrame(() => {
     if (ref.current) ref.current.rotation.z = -spin.current
@@ -63,6 +75,12 @@ function Wheel({ pos, r, w, spin, steer = 0, edge }: { pos: [number, number, num
   return (
     <group position={pos} rotation={[0, steer, 0]}>
       <group ref={ref}>
+        {src ? (
+          <group scale={r / 0.42}>
+            <DetailPart source={src} look={look ?? 'holo'} edge={edge} />
+          </group>
+        ) : (
+        <>
         <mesh rotation={[Math.PI / 2, 0, 0]}>
           <cylinderGeometry args={[r, r, w, 28, 1]} />
           <Holo tone="#06202f" opacity={0.6} />
@@ -83,12 +101,14 @@ function Wheel({ pos, r, w, spin, steer = 0, edge }: { pos: [number, number, num
             </mesh>
           )
         })}
+        </>
+        )}
       </group>
     </group>
   )
 }
 
-export function RoverModel({ explode, visible, incoming, selected, hovered, onHover, onSelect, live }: Props) {
+export function RoverModel({ explode, visible, incoming, selected, hovered, onHover, onSelect, live, detail, look = 'holo' }: Props) {
   const spin = useRef(0)
   const head = useRef<THREE.Group>(null)
   const tiltRef = useRef<THREE.Group>(null)
@@ -136,7 +156,7 @@ export function RoverModel({ explode, visible, incoming, selected, hovered, onHo
           onSelect(id)
         }}
       >
-        {children(edgeFor(id))}
+        {detail?.[id] ? <DetailPart source={detail[id]} look={look} edge={edgeFor(id)} offset={HEAD_OFFSET[id]} /> : children(edgeFor(id))}
       </group>
     )
 
@@ -162,8 +182,8 @@ export function RoverModel({ explode, visible, incoming, selected, hovered, onHo
       ))}
       {part('wheelsRear', (e) => (
         <>
-          <Wheel pos={[-0.85, 0.42, 0.8]} r={0.42} w={0.3} spin={spin} edge={e} />
-          <Wheel pos={[-0.85, 0.42, -0.8]} r={0.42} w={0.3} spin={spin} edge={e} />
+          <Wheel pos={[-0.85, 0.42, 0.8]} r={0.42} w={0.3} spin={spin} edge={e} src={detail?.wheel} look={look} />
+          <Wheel pos={[-0.85, 0.42, -0.8]} r={0.42} w={0.3} spin={spin} edge={e} src={detail?.wheel} look={look} />
         </>
       ))}
       {part('steer', (e) => (
@@ -174,8 +194,8 @@ export function RoverModel({ explode, visible, incoming, selected, hovered, onHo
       ))}
       {part('wheelsFront', (e) => (
         <>
-          <Wheel pos={[0.95, 0.38, 0.75]} r={0.37} w={0.26} spin={spin} steer={steer} edge={e} />
-          <Wheel pos={[0.95, 0.38, -0.75]} r={0.37} w={0.26} spin={spin} steer={steer} edge={e} />
+          <Wheel pos={[0.95, 0.38, 0.75]} r={0.37} w={0.26} spin={spin} steer={steer} edge={e} src={detail?.wheel} look={look} />
+          <Wheel pos={[0.95, 0.38, -0.75]} r={0.37} w={0.26} spin={spin} steer={steer} edge={e} src={detail?.wheel} look={look} />
         </>
       ))}
       {part('line', (e) => (

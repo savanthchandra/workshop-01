@@ -44,6 +44,35 @@ const flashFrom = (out: string) => {
   return m ? Number(m[1]) : null
 }
 
+/**
+ * Turn "program too big" compiler output into a plain-English explanation (original output kept below).
+ * Browser compiler (ld.lld): "section '.text' will not fit in region 'text': overflowed by 64 bytes"
+ * Mac compiler (arduino-cli): "Sketch uses 33000 bytes (102%) … Maximum is 32256 bytes." + "Sketch too big"
+ */
+function explainTooBig(output: string, where: 'mac' | 'browser') {
+  let over: number | null = null
+  const lld = output.match(/will not fit in region 'text': overflowed by (\d+) bytes/)
+  if (lld) over = Number(lld[1])
+  const cli = output.match(/Sketch uses (\d+) bytes[\s\S]*?Maximum is (\d+) bytes/)
+  if (!lld && cli && /too big/i.test(output)) over = Number(cli[1]) - Number(cli[2])
+  if (over === null) return output
+  const kb = (over / 1024).toFixed(1)
+  const tips = [
+    `✕ PROGRAM TOO BIG: it's ${over.toLocaleString()} bytes (${kb} KB) over the Arduino Uno's 32 KB of program memory.`,
+    'That limit is the real chip, so this program would not fit on a real Uno either.',
+    'Ways to make it fit:',
+    '  · Shorten long text in Serial.print(), or wrap it as Serial.print(F("…")) so it stays in flash',
+    '  · Remove libraries or features you are not using',
+    '  · Shrink big arrays or lookup tables',
+    where === 'browser'
+      ? '  · Compile it in the local lab: the official compiler (arduino-cli) makes programs 30–90% smaller'
+      : '  · If it still will not fit, the project needs a bigger board (e.g. Arduino Mega or ESP32)',
+    '',
+    'Compiler details:',
+  ]
+  return `${tips.join('\n')}\n${output}`
+}
+
 export function useSim(project: Project | undefined, partsById: Map<string, Part>): SimApi {
   const [status, setStatus] = useState<SimStatus>('idle')
   const [serial, setSerial] = useState('')
@@ -148,7 +177,7 @@ export function useSim(project: Project | undefined, partsById: Map<string, Part
     if (!res.ok || !res.hex) {
       void audio?.close()
       setStatus('error')
-      setErrors(res.output || res.error || 'Compile failed')
+      setErrors(explainTooBig(res.output || res.error || 'Compile failed', where))
       return
     }
     setBuildInfo({ where, flash: res.flash ?? hexBytes(res.hex), max: UNO_FLASH })

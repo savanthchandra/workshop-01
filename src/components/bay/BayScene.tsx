@@ -6,6 +6,8 @@ import type { Project } from '../../bench/types'
 import type { Part } from '../../types'
 import { BenchModel } from './BenchModel'
 import type { Look } from './DetailPart'
+import { DroneModel, type DroneLiveBridge } from './DroneModel'
+import { F450Model, type F450LiveBridge } from './F450Model'
 import { RoverModel, type LiveControls } from './RoverModel'
 
 // BASE_URL is '/' locally and '/workshop-01/' on GitHub Pages
@@ -25,6 +27,10 @@ interface Props {
   look: Look
   /** a Workbench project to show instead of the rover */
   bench?: { project: Project; partsById: Map<string, Part>; visible: Set<string> | null; wired: Set<string> | null }
+  /** ESP32 Mini Drone 3D model + browser flight physics */
+  drone?: { visible: Set<string>; incoming: string | null; live: DroneLiveBridge | null }
+  /** Full-size F450 Autonomous GPS Drone + Gazebo waypoint arena */
+  f450?: { visible: Set<string>; incoming: string | null; live: F450LiveBridge | null }
 }
 
 /** Falls back to the simple model if the Blender file can't load. */
@@ -91,8 +97,8 @@ function Platform({ live }: { live: LiveControls | null }) {
 export function BayScene(p: Props) {
   return (
     <Canvas
-      // circuits are flat and wide, so look down at them a bit more than at the rover
-      camera={{ position: p.bench ? [0.4, 4.6, 5.4] : [6, 3.8, 6], fov: 40 }}
+      // circuits are flat and wide, so look down at them a bit more than at the rover; F450 gets a wider Gazebo camera
+      camera={{ position: p.bench ? [0.4, 4.6, 5.4] : p.f450 ? [7.6, 5.2, 7.6] : [6, 3.8, 6], fov: 40 }}
       dpr={[1, 2]}
       // opaque background: additive hologram pictures (black = invisible) need something solid to add onto
       gl={{ antialias: true, alpha: false }}
@@ -118,6 +124,28 @@ export function BayScene(p: Props) {
             hovered={p.hovered}
             onHover={p.onHover}
             onSelect={(id) => p.onSelect(id)}
+          />
+        ) : p.drone ? (
+          <DroneModel
+            explode={p.explode}
+            visible={p.drone.visible}
+            incoming={p.drone.incoming}
+            selected={p.selected}
+            hovered={p.hovered}
+            onHover={p.onHover}
+            onSelect={(id) => p.onSelect(id)}
+            live={p.drone.live}
+          />
+        ) : p.f450 ? (
+          <F450Model
+            explode={p.explode}
+            visible={p.f450.visible}
+            incoming={p.f450.incoming}
+            selected={p.selected}
+            hovered={p.hovered}
+            onHover={p.onHover}
+            onSelect={(id) => p.onSelect(id)}
+            live={p.f450.live}
           />
         ) : p.detailed ? (
           <ModelBoundary fallback={<RoverModel {...p} />}>

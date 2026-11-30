@@ -1,5 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { benchSteps } from '../../bay/benchSteps'
+import { DRONE_PARTS, type DronePartDef } from '../../bay/drone'
+import { createDroneState, DEFAULT_PID, type DroneInput, type DroneState, type PidConfig } from '../../bay/dronePhysics'
+import { F450_PARTS, type F450PartDef } from '../../bay/f450'
+import { createF450State, MISSIONS, type F450Input, type F450State } from '../../bay/f450Physics'
 import { ROVER_PARTS } from '../../bay/rover'
 import { sfx } from '../../lib/sfx'
 import { useBench } from '../../store/useBench'
@@ -7,11 +11,15 @@ import { useLab } from '../../store/useLab'
 import { STATUS_LABEL, type Part, type Status } from '../../types'
 import { PartImage } from '../PartImage'
 import { BayScene } from './BayScene'
+import { DroneHud } from './DroneHud'
+import { F450Hud } from './F450Hud'
 import { GoLive } from './GoLive'
 import type { LiveControls } from './RoverModel'
 
 type Mode = 'inspect' | 'assemble' | 'live'
 const ALL_ROVER = new Set(ROVER_PARTS.map((p) => p.id))
+const ALL_DRONE = new Set(DRONE_PARTS.map((p) => p.id))
+const ALL_F450 = new Set(F450_PARTS.map((p) => p.id))
 
 // remember which project was on the turntable
 const SUBJECT_KEY = 'workshop-01-bay-subject'
@@ -70,6 +78,32 @@ function PartCard({ part }: { part: Part }) {
   )
 }
 
+/** Spec & pinout card for ESP32 Mini Drone & F450 Autonomous Drone parts. */
+function DronePartCard({ part, badge }: { part: DronePartDef | F450PartDef; badge: string }) {
+  return (
+    <>
+      <div style={{ display: 'flex', gap: 8, marginTop: 8, marginBottom: 10 }}>
+        <span className="tag">{part.voltage}</span>
+        <span className="tag">{badge}</span>
+      </div>
+      <p className="notes">{part.description}</p>
+      {part.pins.length > 0 && (
+        <div className="sec">
+          <div className="label">Wiring / Pinout</div>
+          <div className="pinout">
+            {part.pins.map((pin) => (
+              <span key={pin.name} style={{ display: 'contents' }}>
+                <span className="pn">{pin.name}</span>
+                <span>{pin.desc}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+    </>
+  )
+}
+
 export default function ProjectBay() {
   const [subject, setSubjectState] = useState(loadSubject)
   const [mode, setMode] = useState<Mode>('inspect')
@@ -82,6 +116,31 @@ export default function ProjectBay() {
   const [battery, setBattery] = useState(86)
   const [detailed, setDetailed] = useState(true)
   const [look, setLook] = useState<'holo' | 'real'>('holo')
+  const [dronePid, setDronePid] = useState<PidConfig>(DEFAULT_PID)
+  const droneStateRef = useRef<DroneState>(createDroneState())
+  const droneInputRef = useRef<DroneInput>({ throttle: 0.5, pitch: 0, roll: 0, yaw: 0 })
+  const dronePidRef = useRef<PidConfig>(dronePid)
+  dronePidRef.current = dronePid
+  const droneLive = useMemo(() => ({ stateRef: droneStateRef, inputRef: droneInputRef, pidRef: dronePidRef }), [])
+
+  const f450StateRef = useRef<F450State>(createF450State())
+  const f450InputRef = useRef<F450Input>({ throttle: 0.5, pitch: 0, roll: 0, yaw: 0 })
+  const [f450MissionKey, setF450MissionKey] = useState('square')
+  const [f450WpIdx, setF450WpIdx] = useState(0)
+  const onF450MissionSync = useCallback((wpIndex: number, missionKey: string) => {
+    setF450WpIdx(wpIndex)
+    setF450MissionKey(missionKey)
+  }, [])
+  const f450Live = useMemo(
+    () => ({
+      stateRef: f450StateRef,
+      inputRef: f450InputRef,
+      waypoints: (MISSIONS[f450MissionKey] ?? MISSIONS.square).waypoints,
+      activeWpIndex: f450WpIdx,
+    }),
+    [f450MissionKey, f450WpIdx],
+  )
+
   const parts = useLab((s) => s.parts)
   const projects = useBench((s) => s.projects)
   const partsById = useMemo(() => new Map(parts.map((p) => [p.id, p])), [parts])
@@ -89,8 +148,10 @@ export default function ProjectBay() {
   // stable setter (useState's) so the drive controls don't reset on every re-render
   const setLive = setLiveState
 
-  const project = subject === 'rover' ? undefined : projects.find((p) => p.id === subject)
-  const isRover = !project
+  const isDrone = subject === 'drone'
+  const isF450 = subject === 'f450'
+  const project = subject === 'rover' || isDrone || isF450 ? undefined : projects.find((p) => p.id === subject)
+  const isRover = !isDrone && !isF450 && !project
 
   const setSubject = (id: string) => {
     setSubjectState(id)
@@ -102,30 +163,32 @@ export default function ProjectBay() {
     setSelected(null)
     setStep(0)
     setExplode(0)
-    if (id !== 'rover' && mode === 'live') setMode('inspect')
+    if (id !== 'rover' && id !== 'drone' && id !== 'f450' && mode === 'live') setMode('inspect')
     sfx.scan()
   }
 
   // if the chosen project was deleted, fall back to the rover
   useEffect(() => {
-    if (subject !== 'rover' && !project) setSubject('rover')
+    if (subject !== 'rover' && subject !== 'drone' && subject !== 'f450' && !project) setSubject('rover')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subject, project])
 
   // battery drains while driving
   useEffect(() => {
-    if (mode !== 'live') return
+    if (mode !== 'live' || !isRover) return
     const t = setInterval(() => setBattery((b) => Math.max(0, b - Math.abs(live.speed) * 0.4)), 500)
     return () => clearInterval(t)
-  }, [mode, live.speed])
+  }, [mode, isRover, live.speed])
 
   // ---- steps for the current subject
   const bSteps = useMemo(() => (project ? benchSteps(project, partsById) : []), [project, partsById])
-  const stepCount = isRover ? ROVER_PARTS.length : bSteps.length
+  const stepCount = isRover ? ROVER_PARTS.length : isDrone ? DRONE_PARTS.length : isF450 ? F450_PARTS.length : bSteps.length
   const curStep = Math.min(step, stepCount - 1)
 
   // ---- what's visible
   const roverVisible = useMemo(() => (mode === 'assemble' ? new Set(ROVER_PARTS.slice(0, curStep + 1).map((p) => p.id)) : ALL_ROVER), [mode, curStep])
+  const droneVisible = useMemo(() => (mode === 'assemble' ? new Set(DRONE_PARTS.slice(0, curStep + 1).map((p) => p.id)) : ALL_DRONE), [mode, curStep])
+  const f450Visible = useMemo(() => (mode === 'assemble' ? new Set(F450_PARTS.slice(0, curStep + 1).map((p) => p.id)) : ALL_F450), [mode, curStep])
   const benchVisible = useMemo(() => {
     if (mode !== 'assemble' || !project) return null
     const s = new Set<string>()
@@ -142,17 +205,28 @@ export default function ProjectBay() {
     return s
   }, [mode, project, bSteps, curStep])
 
-  const focusId = mode === 'assemble' ? (isRover ? ROVER_PARTS[curStep].id : bSteps[curStep]?.uid ?? null) : selected
+  const focusId =
+    mode === 'assemble'
+      ? isRover
+        ? ROVER_PARTS[curStep].id
+        : isDrone
+          ? DRONE_PARTS[curStep].id
+          : isF450
+            ? F450_PARTS[curStep].id
+            : bSteps[curStep]?.uid ?? null
+      : selected
 
   // ---- side panel data
   const roverDef = isRover ? ROVER_PARTS.find((p) => p.id === focusId) : undefined
+  const droneDef = isDrone ? DRONE_PARTS.find((p) => p.id === focusId) : undefined
+  const f450Def = isF450 ? F450_PARTS.find((p) => p.id === focusId) : undefined
   const focusPart: Part | undefined = isRover
     ? roverDef && partsById.get(roverDef.armoryId)
-    : focusId && focusId !== 'board'
+    : !isDrone && !isF450 && focusId && focusId !== 'board'
       ? partsById.get(project!.placed.find((p) => p.uid === focusId)?.partId ?? '')
       : undefined
-  const stepTitle = isRover ? roverDef?.name : bSteps[curStep]?.title
-  const stepText = isRover ? roverDef?.step : bSteps[curStep]?.text
+  const stepTitle = isRover ? roverDef?.name : isDrone ? droneDef?.name : isF450 ? f450Def?.name : bSteps[curStep]?.title
+  const stepText = isRover ? roverDef?.step : isDrone ? droneDef?.step : isF450 ? f450Def?.step : bSteps[curStep]?.text
 
   const pick = (id: string | null) => {
     if (mode === 'live') return
@@ -173,9 +247,13 @@ export default function ProjectBay() {
   // left list items
   const listItems: { id: string; name: string; armoryId?: string }[] = isRover
     ? ROVER_PARTS.map((p) => ({ id: p.id, name: p.name, armoryId: p.armoryId }))
-    : [{ id: 'board', name: 'Arduino Uno' }, ...project!.placed.map((pl) => ({ id: pl.uid, name: partsById.get(pl.partId)?.name ?? 'Missing part', armoryId: pl.partId }))]
+    : isDrone
+      ? DRONE_PARTS.map((p) => ({ id: p.id, name: p.name }))
+      : isF450
+        ? F450_PARTS.map((p) => ({ id: p.id, name: p.name }))
+        : [{ id: 'board', name: 'Arduino Uno' }, ...project!.placed.map((pl) => ({ id: pl.uid, name: partsById.get(pl.partId)?.name ?? 'Missing part', armoryId: pl.partId }))]
 
-  const titleName = isRover ? 'PICAR-B ROVER' : project!.name.toUpperCase()
+  const titleName = isRover ? 'PICAR-B ROVER' : isDrone ? 'ESP32 MINI DRONE' : isF450 ? 'F450 AUTONOMOUS GPS DRONE' : project!.name.toUpperCase()
 
   return (
     <>
@@ -185,6 +263,8 @@ export default function ProjectBay() {
           <div className="label" style={{ marginTop: 0 }}>On the turntable</div>
           <select className="subject" value={subject} onChange={(e) => setSubject(e.target.value)} aria-label="Project to show">
             <option value="rover">◈ PiCar-B Rover (3D model)</option>
+            <option value="drone">✦ ESP32 Mini Drone (3D + Flight Sim)</option>
+            <option value="f450">❖ F450 Autonomous GPS Drone (ArduPilot/PX4 Sim)</option>
             {projects.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -195,7 +275,7 @@ export default function ProjectBay() {
           <div className="mode-tabs" role="tablist" style={{ marginTop: 10 }}>
             {(['inspect', 'assemble', 'live'] as Mode[]).map((m) => (
               <button key={m} role="tab" aria-selected={mode === m} className={mode === m ? 'on' : ''} onClick={() => go(m)}>
-                {m === 'inspect' ? '◎ INSPECT' : m === 'assemble' ? '⚙ ASSEMBLE' : isRover ? '◉ GO LIVE' : '▶ SIMULATE'}
+                {m === 'inspect' ? '◎ INSPECT' : m === 'assemble' ? '⚙ ASSEMBLE' : isRover ? '◉ GO LIVE' : isDrone || isF450 ? '◉ FLY LIVE' : '▶ SIMULATE'}
               </button>
             ))}
           </div>
@@ -203,11 +283,19 @@ export default function ProjectBay() {
           {mode !== 'live' && (
             <>
               <div className="label">
-                {mode === 'assemble' ? `Build steps · ${curStep + 1}/${stepCount}` : isRover ? 'Rover parts · tap to scan' : 'Parts on this project · tap to scan'}
+                {mode === 'assemble'
+                  ? `Build steps · ${curStep + 1}/${stepCount}`
+                  : isRover
+                    ? 'Rover parts · tap to scan'
+                    : isDrone
+                      ? 'Drone parts · tap to scan'
+                      : isF450
+                        ? 'F450 parts · tap to scan'
+                        : 'Parts on this project · tap to scan'}
               </div>
               <div className="bay-list">
                 {mode === 'assemble'
-                  ? (isRover ? ROVER_PARTS.map((p) => p.name) : bSteps.map((s) => s.title)).map((name, i) => (
+                  ? (isRover ? ROVER_PARTS.map((p) => p.name) : isDrone ? DRONE_PARTS.map((p) => p.name) : isF450 ? F450_PARTS.map((p) => p.name) : bSteps.map((s) => s.title)).map((name, i) => (
                       <button key={i} className={`rail-opt ${i === curStep ? 'on' : ''} ${i < curStep ? 'done' : ''}`} onClick={() => setStep(i)}>
                         <span>
                           <span className="mono dim" style={{ fontSize: 10, marginRight: 6 }}>
@@ -242,11 +330,21 @@ export default function ProjectBay() {
           )}
           {mode === 'live' && (
             <div className="live-hint">
-              <div className="label">{isRover ? 'Go live' : 'Simulate'}</div>
+              <div className="label">{isRover ? 'Go live' : isDrone || isF450 ? 'Fly live' : 'Simulate'}</div>
               {isRover ? (
                 <>
                   <p>Drive the hologram with the pad or W A S D. Wheels spin, front wheels steer and the camera head pans and tilts.</p>
                   <p className="dim">The real connection comes once the Raspberry Pi 3B+ is installed: the rover will run its own control server on your Wi-Fi.</p>
+                </>
+              ) : isDrone ? (
+                <>
+                  <p>Browser quadcopter flight physics with PID attitude control, 4-motor mixing, and an ArduPilot-style artificial horizon.</p>
+                  <p className="dim">Press ▲ TAKEOFF to hover at 1.6 m, then fly with Arrows (pitch/roll) + W/S (altitude) + A/D (yaw). Tune P/D gains live.</p>
+                </>
+              ) : isF450 ? (
+                <>
+                  <p>Full-size Pixhawk F450 autonomous GPS simulator with 3D Gazebo-style waypoint missions, LOITER hold, and Return-to-Launch (RTL).</p>
+                  <p className="dim">Pick a mission (Square Survey, Orbit Scan, Altitude Test) and press ▶ AUTO to watch it fly the 3D waypoints autonomously, or ⌂ RTL to return home and land.</p>
                 </>
               ) : (
                 <p>Run this project's real code on the Workbench with Holo-Sim.</p>
@@ -262,7 +360,13 @@ export default function ProjectBay() {
                 PROJECT BAY <span className="dim" style={{ fontSize: 14 }}>/ {titleName}</span>
               </h1>
               <div className="label" style={{ marginTop: 4 }}>
-                {mode === 'live' && isRover ? 'Simulated drive · hologram responds to the controls' : 'Drag to orbit · scroll to zoom · tap a part'}
+                {mode === 'live' && isRover
+                  ? 'Simulated drive · hologram responds to the controls'
+                  : mode === 'live' && isDrone
+                    ? 'Browser flight physics · press TAKEOFF or SPACE to arm · W/S altitude · A/D yaw · Arrows pitch/roll'
+                    : mode === 'live' && isF450
+                      ? 'Autonomous GPS Flight Sim · press ▶ AUTO to fly 3D waypoints · ⌂ RTL to return home · Arrows override in LOITER'
+                      : 'Drag to orbit · scroll to zoom · tap a part'}
               </div>
             </div>
           </div>
@@ -281,6 +385,24 @@ export default function ProjectBay() {
               detailed={detailed}
               look={look}
               bench={project ? { project, partsById, visible: benchVisible, wired: benchWired } : undefined}
+              drone={
+                isDrone
+                  ? {
+                      visible: droneVisible,
+                      incoming: mode === 'assemble' ? DRONE_PARTS[curStep].id : null,
+                      live: mode === 'live' ? droneLive : null,
+                    }
+                  : undefined
+              }
+              f450={
+                isF450
+                  ? {
+                      visible: f450Visible,
+                      incoming: mode === 'assemble' ? F450_PARTS[curStep].id : null,
+                      live: mode === 'live' ? f450Live : null,
+                    }
+                  : undefined
+              }
             />
             {isRover && (
               <div className="view-toggles">
@@ -300,7 +422,7 @@ export default function ProjectBay() {
                 THIS PROJECT HAS NO PARTS YET · ADD SOME ON THE WORKBENCH
               </div>
             )}
-            {!(mode === 'live' && isRover) && (
+            {!(mode === 'live' && (isRover || isDrone || isF450)) && (
               <div className="explode-bar">
                 <span className="label" style={{ margin: 0 }}>Assemble</span>
                 <input type="range" min={0} max={1} step={0.01} value={explode} onChange={(e) => setExplode(Number(e.target.value))} aria-label="Explode view" />
@@ -314,6 +436,10 @@ export default function ProjectBay() {
           <span className="cnr" />
           {mode === 'live' && isRover ? (
             <GoLive live={live} setLive={setLive} maxSpeed={maxSpeed} setMaxSpeed={setMaxSpeed} battery={battery} />
+          ) : mode === 'live' && isDrone ? (
+            <DroneHud stateRef={droneStateRef} inputRef={droneInputRef} pid={dronePid} setPid={setDronePid} />
+          ) : mode === 'live' && isF450 ? (
+            <F450Hud stateRef={f450StateRef} inputRef={f450InputRef} onMissionSync={onF450MissionSync} />
           ) : mode === 'live' && project ? (
             <div className="idle">
               <div className="label c">▶ HOLO-SIM</div>
@@ -357,12 +483,26 @@ export default function ProjectBay() {
                 </p>
               )}
               {focusPart && <PartCard part={focusPart} />}
+              {isDrone && droneDef && <DronePartCard part={droneDef} badge="ESP32 DRONE" />}
+              {isF450 && f450Def && <DronePartCard part={f450Def} badge="F450 GPS" />}
             </div>
           ) : focusId === 'board' ? (
             <div key="board">
               <div className="label c">◉ SCANNING · BOARD</div>
               <h2>ARDUINO UNO</h2>
               <p className="notes">The brain of this project. Lit pins are the ones this project uses; the code runs on it in Holo-Sim and on the real board.</p>
+            </div>
+          ) : isDrone && droneDef ? (
+            <div key={focusId}>
+              <div className="label c">◉ SCANNING · {droneDef.id.toUpperCase()}</div>
+              <h2>{droneDef.name.toUpperCase()}</h2>
+              <DronePartCard part={droneDef} badge="ESP32 DRONE" />
+            </div>
+          ) : isF450 && f450Def ? (
+            <div key={focusId}>
+              <div className="label c">◉ SCANNING · {f450Def.id.toUpperCase()}</div>
+              <h2>{f450Def.name.toUpperCase()}</h2>
+              <DronePartCard part={f450Def} badge="F450 GPS" />
             </div>
           ) : focusPart ? (
             <div key={focusId}>

@@ -59,6 +59,10 @@ interface PinStats {
 }
 
 export type EdgeListener = (pin: string, high: boolean, cycles: number) => void
+export type StateListener = (state: PinState, cycles: number) => void
+/** An SPI device: return the byte to send back, or null if not selected (CS high). */
+export type SpiDevice = (byteFromMcu: number) => number | null
+export { PinState }
 
 export class Uno {
   readonly cpu: CPU
@@ -69,6 +73,8 @@ export class Uno {
   readonly timers: AVRTimer[]
   private watched = new Map<string, PinStats>()
   private edgeListeners: EdgeListener[] = []
+  private stateWatch = new Map<string, { last: PinState; cbs: StateListener[] }>()
+  private spiDevices: SpiDevice[] = []
   private nextSample = 0
   private static SAMPLE = 160 // sample watched pins every 10 µs (for PWM duty)
 
@@ -87,12 +93,27 @@ export class Uno {
     // SPI bus with nothing attached yet: every transfer reads back 0xFF (like an empty socket),
     // so libraries such as SD fail cleanly instead of waiting forever.
     this.spi = new AVRSPI(this.cpu, spiConfig, FREQ)
-    this.spi.onByte = () => {
-      this.cpu.addClockEvent(() => this.spi.completeTransfer(0xff), this.spi.transferCycles)
+    this.spi.onByte = (b) => {
+      let reply = 0xff
+      for (const dev of this.spiDevices) {
+        const r = dev(b)
+        if (r !== null) reply = r & 0xff
+      }
+      this.cpu.addClockEvent(() => this.spi.completeTransfer(reply), this.spi.transferCycles)
     }
 
     for (const name of ['B', 'C', 'D'] as PortName[]) {
       this.ports[name].addListener((value, old) => {
+        // direction / pull-up changes (pinMode) also land here
+        for (const [pin, w] of this.stateWatch) {
+          const p = pinToPort(pin)
+          if (!p || p.port !== name) continue
+          const st = this.ports[name].pinState(p.bit)
+          if (st !== w.last) {
+            w.last = st
+            for (const cb of w.cbs) cb(st, this.cpu.cycles)
+          }
+        }
         const diff = value ^ old
         if (!diff) return
         for (let bit = 0; bit < 8; bit++) {
@@ -110,6 +131,32 @@ export class Uno {
 
   onEdge(l: EdgeListener) {
     this.edgeListeners.push(l)
+  }
+
+  /** Called when a pin switches between output-low/high and input/pull-up. */
+  onState(pin: string, cb: StateListener) {
+    const p = pinToPort(pin)
+    if (!p) return
+    const w = this.stateWatch.get(pin) ?? { last: this.ports[p.port].pinState(p.bit), cbs: [] }
+    w.cbs.push(cb)
+    this.stateWatch.set(pin, w)
+  }
+
+  addSpiDevice(dev: SpiDevice) {
+    this.spiDevices.push(dev)
+  }
+
+  /** Play a waveform on an input pin: [microseconds, level] segments, then rest at `idle`. */
+  playWave(pin: string, segments: [number, boolean][], idle: boolean, startDelayUs = 0) {
+    let t = startDelayUs
+    for (const [us, level] of segments) {
+      const at = Math.round((t / 1e6) * FREQ)
+      if (at <= 0) this.setInput(pin, level)
+      else this.cpu.addClockEvent(() => this.setInput(pin, level), at)
+      t += us
+    }
+    this.cpu.addClockEvent(() => this.setInput(pin, idle), Math.round((t / 1e6) * FREQ))
+    return Math.round((t / 1e6) * FREQ) // total length in cycles
   }
 
   isHigh(pin: string) {

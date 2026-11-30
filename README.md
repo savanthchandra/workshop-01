@@ -13,7 +13,7 @@ npm run build    # production build in dist/
 ## Layers
 1. **Shell + Armory** ✅ boot intro, hub, parts wall (60 parts), add/edit/delete, status, export/import
 2. **Workbench** ✅ projects (Idea → Simulated → Built), holographic Arduino Uno, drag parts in, click pin → pin to wire, code editor, one-click export to Wokwi (diagram.json + sketch + libraries), 4 starter projects
-2.5 **Holo-Sim** ✅ our own simulator: ▶ RUN compiles the sketch with arduino-cli and runs the real program on an emulated ATmega328P (avr8js) at real time. LEDs glow (incl. PWM colour mixing), buzzers play the real tone, ultrasonic/analog sensors get sliders, buttons/switches are holdable, servos show their angle, Serial Monitor shows output
+2.5 **Holo-Sim** ✅ our own simulator: ▶ RUN compiles the sketch with arduino-cli and runs the real program on an emulated ATmega328P (avr8js) at real time. LEDs glow (incl. PWM colour mixing), buzzers play the real tone, ultrasonic/analog sensors get sliders, buttons/switches are holdable, servos show their angle, DHT11/22 (real one-wire timing, temp/humidity sliders), SD card (SPI + 8 MB FAT16 card, files listed and downloadable), IR receiver (NEC remote keypad), Serial Monitor shows output
 3. Project bay: 3D turntable, exploded view (rover first)
 4. Mission control + live rover control (needs Raspberry Pi 3B+)
 
@@ -27,7 +27,7 @@ brew install arduino-cli
 arduino-cli core install arduino:avr
 ```
 Libraries used by the starters (installed 2026-11-30): `arduino-cli lib install "SD" "DHT sensor library" "IRremote"`.
-Holo-Sim only works under `npm run dev` (it compiles on this Mac). Parts it can't simulate yet show "USE WOKWI".
+Holo-Sim only works under `npm run dev` (it compiles on this Mac). Parts it can't simulate yet (MPU6050, rotary encoder, WS2812, DS18B20) show "USE WOKWI".
 
 ## Shortcuts
 - Boot: `Enter` opens the shutter, `Space`/`Esc` skips. Replay with **⟲ INTRO** in the HUD.

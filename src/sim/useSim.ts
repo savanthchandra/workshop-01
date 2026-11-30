@@ -21,6 +21,8 @@ export interface SimApi {
   toggleMute: () => void
   setSlider: (uid: string, key: string, v: number) => void
   setButton: (uid: string, key: string, down: boolean) => void
+  pressKey: (uid: string, key: string) => void
+  downloadFile: (uid: string, name: string) => void
 }
 
 const MAX_SERIAL = 20_000
@@ -163,6 +165,19 @@ export function useSim(project: Project | undefined, partsById: Map<string, Part
     clearSerial: () => setSerial(''),
     toggleMute: () => setMuted((m) => !m),
     setSlider: (uid, key, v) => live.current?.devices.find((d) => d.uid === uid)?.setSlider?.(key, v),
+    pressKey: (uid, key) => {
+      const l = live.current
+      l?.devices.find((d) => d.uid === uid)?.pressKey?.(key, l.uno)
+    },
+    downloadFile: (uid, name) => {
+      const bytes = live.current?.devices.find((d) => d.uid === uid)?.readFile?.(name)
+      if (!bytes) return
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }))
+      a.download = name
+      a.click()
+      URL.revokeObjectURL(a.href)
+    },
     setButton: (uid, key, down) => {
       const l = live.current
       l?.devices.find((d) => d.uid === uid)?.setButton?.(key, down, l.uno)

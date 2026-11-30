@@ -2,6 +2,7 @@
 import type { Project } from '../bench/types'
 import type { Part } from '../types'
 import { FREQ, type Uno } from './avr'
+import { Dht, IrReceiver, SdCard } from './protocols'
 
 export interface SimSlider {
   key: string
@@ -27,6 +28,9 @@ export interface DeviceView {
   angle?: number
   sliders?: SimSlider[]
   buttons?: SimButton[]
+  keys?: { key: string; label: string }[]
+  files?: { name: string; size: number }[]
+  filesNote?: string
   unsupported?: string
 }
 
@@ -36,6 +40,8 @@ export interface SimDevice {
   view(): DeviceView
   setSlider?(key: string, v: number): void
   setButton?(key: string, down: boolean, uno: Uno): void
+  pressKey?(key: string, uno: Uno): void
+  readFile?(name: string): Uint8Array | null
   dispose?(): void
 }
 
@@ -362,7 +368,10 @@ export function buildDevices(project: Project, partsById: Map<string, Part>, uno
     const first = Object.values(signal)[0]
     const n = part.name.toLowerCase()
 
-    if (n.includes('ultrasonic')) out.push(new Ultrasonic(pl.uid, signal, uno))
+    if (n.includes('dht')) signal.S ? out.push(new Dht(pl.uid, signal.S, uno)) : out.push(new Unsupported(pl.uid, 'WIRE S TO A PIN'))
+    else if (n.includes('sd card')) signal.CS ? out.push(new SdCard(pl.uid, `${project.id}:${pl.uid}`, signal.CS, uno)) : out.push(new Unsupported(pl.uid, 'WIRE CS TO A PIN'))
+    else if (n.includes('ir receiver')) signal.S ? out.push(new IrReceiver(pl.uid, signal.S, uno)) : out.push(new Unsupported(pl.uid, 'WIRE S TO A PIN'))
+    else if (n.includes('ultrasonic')) out.push(new Ultrasonic(pl.uid, signal, uno))
     else if (n.includes('buzzer')) first ? out.push(new Buzzer(pl.uid, first, n.includes('active'), uno)) : out.push(new Unsupported(pl.uid, 'NOT WIRED'))
     else if (n.includes('joystick')) out.push(new Joystick(pl.uid, signal, uno))
     else if (n.includes('servo')) first ? out.push(new Servo(pl.uid, first, uno)) : out.push(new Unsupported(pl.uid, 'NOT WIRED'))

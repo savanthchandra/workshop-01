@@ -402,7 +402,13 @@ function Board({
 function SimOverlay({ view, w, uid, sim }: { view: DeviceView; w: number; uid: string; sim: SimApi }) {
   const sliders = view.sliders ?? []
   const buttons = view.buttons ?? []
-  const ctrlH = sliders.length * 40 + (buttons.length ? 44 : 0)
+  const keys = view.keys ?? []
+  const files = view.files
+  const ctrlH =
+    sliders.length * 40 +
+    (buttons.length ? 44 : 0) +
+    (keys.length ? Math.ceil(keys.length / 4) * 32 + 26 : 0) +
+    (files ? 30 + Math.max(1, Math.min(files.length, 4)) * 26 : 0)
   const cx = w / 2
   const cy = 68
   return (
@@ -466,6 +472,31 @@ function SimOverlay({ view, w, uid, sim }: { view: DeviceView; w: number; uid: s
                 />
               </label>
             ))}
+            {keys.length > 0 && (
+              <div className="sim-remote">
+                <span className="sim-remote-title">REMOTE · TAP A KEY</span>
+                {keys.map((k) => (
+                  <button key={k.key} onClick={() => sim.pressKey(uid, k.key)}>
+                    {k.label}
+                  </button>
+                ))}
+              </div>
+            )}
+            {files && (
+              <div className="sim-files">
+                <span className="sim-remote-title">{view.filesNote ?? 'SD CARD'}</span>
+                {files.length === 0 && <span className="dim">empty card</span>}
+                {files.slice(0, 4).map((f) => (
+                  <div key={f.name} className="sim-file">
+                    <span>📄 {f.name}</span>
+                    <span className="dim">{f.size} B</span>
+                    <button onClick={() => sim.downloadFile(uid, f.name)} title={`Download ${f.name}`}>
+                      ⇩
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
             {buttons.map((b) => (
               <button
                 key={b.key}

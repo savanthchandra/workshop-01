@@ -82,7 +82,7 @@ export function useSim(project: Project | undefined, partsById: Map<string, Part
     } catch {
       void audio?.close()
       setStatus('offline')
-      setErrors('Holo-Sim needs the local dev server (npm run dev) with arduino-cli installed.')
+      setErrors('Holo-Sim compiles on the lab laptop, so it only runs in the local version (npm run dev + arduino-cli).\nOnline: open </> CODE → WOKWI to simulate this project in Wokwi instead.')
       return
     }
     if (!res.ok || !res.hex) {

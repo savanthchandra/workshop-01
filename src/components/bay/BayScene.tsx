@@ -5,7 +5,8 @@ import * as THREE from 'three'
 import type { Look } from './DetailPart'
 import { RoverModel, type LiveControls } from './RoverModel'
 
-const MODEL_URL = '/models/picar-b.glb'
+// BASE_URL is '/' locally and '/workshop-01/' on GitHub Pages
+const MODEL_URL = `${import.meta.env.BASE_URL}models/picar-b.glb`
 
 interface Props {
   explode: number

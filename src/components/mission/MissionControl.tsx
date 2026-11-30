@@ -6,6 +6,9 @@ import { useBench } from '../../store/useBench'
 import { stats, useLab } from '../../store/useLab'
 import { PartImage } from '../PartImage'
 
+/** Photo paths are saved as /photos/…; prefix the site base so they also work under /workshop-01/. */
+const photoSrc = (u: string) => (u.startsWith('/') ? import.meta.env.BASE_URL + u.slice(1) : u)
+
 const STAGE_COLOR: Record<Stage, string> = { idea: 'var(--amber)', simulated: 'var(--cyan)', built: 'var(--green)' }
 
 const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
@@ -155,7 +158,7 @@ export function MissionControl() {
             <div className="label">Latest log</div>
             {latest ? (
               <button className="latest-entry" onClick={() => setOpenId(latest.project.id)}>
-                {latest.photos[0] && <img src={latest.photos[0]} alt="" />}
+                {latest.photos[0] && <img src={photoSrc(latest.photos[0])} alt="" />}
                 <div>
                   <b>{latest.project.name}</b>
                   <p>{latest.text || 'Photo update'}</p>
@@ -332,8 +335,8 @@ export function MissionControl() {
                     {l.photos.length > 0 && (
                       <div className="photo-grid">
                         {l.photos.map((u) => (
-                          <button key={u} className="photo" onClick={() => setLightbox(u)}>
-                            <img src={u} alt="" loading="lazy" />
+                          <button key={u} className="photo" onClick={() => setLightbox(photoSrc(u))}>
+                            <img src={photoSrc(u)} alt="" loading="lazy" />
                           </button>
                         ))}
                       </div>

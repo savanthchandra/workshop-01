@@ -10,7 +10,7 @@ export interface ZoneInfo {
 export const ZONES: ZoneInfo[] = [
   { id: 'hub', label: 'HUB' },
   { id: 'armory', label: 'ARMORY' },
-  { id: 'workbench', label: 'WORKBENCH', layer: 2 },
+  { id: 'workbench', label: 'WORKBENCH' },
   { id: 'bay', label: 'PROJECT BAY', layer: 3 },
   { id: 'mission', label: 'MISSION CTRL', layer: 4 },
 ]

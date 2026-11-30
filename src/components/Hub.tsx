@@ -1,4 +1,5 @@
 import { sfx } from '../lib/sfx'
+import { useBench } from '../store/useBench'
 import { stats, useLab } from '../store/useLab'
 import type { ZoneId } from '../zones'
 
@@ -76,6 +77,7 @@ function ZoneCard({ pos, idx, title, body, layer, onClick }: CardProps) {
 
 export function Hub({ onNav }: { onNav: (z: ZoneId) => void }) {
   const parts = useLab((s) => s.parts)
+  const projects = useBench((s) => s.projects)
   const st = stats(parts)
   const kits = new Set(parts.map((p) => p.kit)).size
   const pctTested = st.total ? Math.round(((st.working + st.dead) / st.total) * 100) : 0
@@ -104,7 +106,18 @@ export function Hub({ onNav }: { onNav: (z: ZoneId) => void }) {
             </span>
           </div>
         </div>
-        <ZoneCard pos="tr" idx="ZONE 02" title="WORKBENCH" layer={2} onClick={() => onNav('workbench')} body="Holo-breadboard · glowing wires · Wokwi sim" />
+        <ZoneCard
+          pos="tr"
+          idx="ZONE 02"
+          title="WORKBENCH"
+          onClick={() => onNav('workbench')}
+          body={
+            <>
+              {projects.length} projects · <span className="c">{projects.filter((p) => p.stage === 'simulated').length} simulated</span> ·{' '}
+              <span className="green">{projects.filter((p) => p.stage === 'built').length} built</span>
+            </>
+          }
+        />
         <ZoneCard pos="bl" idx="ZONE 03" title="PROJECT BAY" layer={3} onClick={() => onNav('bay')} body={<>On turntable: <span className="c">PiCar-B Rover</span></>} />
         <ZoneCard pos="br" idx="ZONE 04" title="MISSION CTRL" layer={4} onClick={() => onNav('mission')} body="Idea → Simulated → Built · photo logs" />
       </div>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Armory } from './components/armory/Armory'
 import { BootSequence } from './components/BootSequence'
+import { Workbench } from './components/bench/Workbench'
 import { HudBar } from './components/HudBar'
 import { Hub } from './components/Hub'
 import { sfx } from './lib/sfx'
@@ -59,7 +60,7 @@ export default function App() {
         <div className="cursor-glow" />
         <div className="scanline" />
         <main key={zone} className="zone zone-enter">
-          {zone === 'armory' ? <Armory /> : <Hub onNav={nav} />}
+          {zone === 'armory' ? <Armory /> : zone === 'workbench' ? <Workbench /> : <Hub onNav={nav} />}
         </main>
         <div className="crt" />
       </div>

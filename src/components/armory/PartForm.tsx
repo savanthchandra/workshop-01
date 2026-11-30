@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { sfx } from '../../lib/sfx'
 import { toast } from '../../lib/toast'
 import { useLab } from '../../store/useLab'
@@ -84,11 +85,11 @@ export function PartForm({ part, onClose }: { part: Part | null; onClose: () => 
     onClose()
   }
 
-  return (
+  return createPortal(
     <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form className="panel corners modal" onSubmit={save} aria-label={isNew ? 'Add part' : 'Edit part'}>
+      <form className="panel corners modal" role="dialog" aria-modal="true" aria-labelledby="part-form-title" onSubmit={save}>
         <span className="cnr" />
-        <h2>{isNew ? '+ NEW PART' : `✎ EDIT · ${part!.id.toUpperCase()}`}</h2>
+        <h2 id="part-form-title">{isNew ? '+ NEW PART' : `✎ EDIT · ${part!.id.toUpperCase()}`}</h2>
         <div className="form">
           <label className="field full">
             <span className="label">Name *</span>
@@ -142,7 +143,7 @@ export function PartForm({ part, onClose }: { part: Part | null; onClose: () => 
                   </button>
                 )}
                 <span className="hint">
-                  {bundled && !image ? 'Using the file from src/assets/parts. Upload to override.' : 'Best: part on a pure black background, square.'}
+                  {bundled && !image ? 'Using the built-in part render. Upload an image to override.' : 'Best: part on a pure black background, square.'}
                 </span>
               </div>
             </div>
@@ -193,6 +194,7 @@ export function PartForm({ part, onClose }: { part: Part | null; onClose: () => 
           </button>
         </div>
       </form>
-    </div>
+    </div>,
+    document.body,
   )
 }

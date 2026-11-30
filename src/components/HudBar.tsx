@@ -39,17 +39,21 @@ export function HudBar({ zone, onNav, onReplay }: { zone: ZoneId; onNav: (z: Zon
 
       <nav className="hud-nav" aria-label="Zones">
         {ZONES.map((z) => (
-          <button
+          <a
             key={z.id}
+            href={`#${z.id}`}
             className={`${zone === z.id ? 'on' : ''} ${z.layer ? 'locked' : ''}`}
-            onClick={() => onNav(z.id)}
+            onClick={(e) => {
+              e.preventDefault()
+              onNav(z.id)
+            }}
             onMouseEnter={sfx.hover}
             aria-current={zone === z.id ? 'page' : undefined}
             title={z.layer ? `Unlocks in Layer ${z.layer}` : undefined}
           >
             {z.label}
             {z.layer && <span className="lock">L{z.layer}</span>}
-          </button>
+          </a>
         ))}
       </nav>
 

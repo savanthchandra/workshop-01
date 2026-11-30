@@ -196,8 +196,22 @@ export function GoLive({ live, setLive, maxSpeed, setMaxSpeed, battery }: Props)
       </label>
       <div className="led-row">
         <span className="label" style={{ margin: 0 }}>Rear LEDs</span>
-        {['#ff3355', '#3dffa8', '#3fe0ff', '#b46bff', '#ffb547', '#111111'].map((c) => (
-          <button key={c} className={`swatch ${live.led === c ? 'on' : ''}`} style={{ background: c }} onClick={() => setLive((l) => ({ ...l, led: c }))} aria-label={`LED colour ${c}`} />
+        {[
+          { hex: '#ff3355', name: 'Red' },
+          { hex: '#3dffa8', name: 'Green' },
+          { hex: '#3fe0ff', name: 'Cyan' },
+          { hex: '#b46bff', name: 'Violet' },
+          { hex: '#ffb547', name: 'Amber' },
+          { hex: '#111111', name: 'Off' },
+        ].map(({ hex, name }) => (
+          <button
+            key={hex}
+            className={`swatch ${live.led === hex ? 'on' : ''}`}
+            style={{ background: hex }}
+            onClick={() => setLive((l) => ({ ...l, led: hex }))}
+            title={name}
+            aria-label={name === 'Off' ? 'Rear LEDs off' : `Rear LED colour ${name}`}
+          />
         ))}
       </div>
       <p className="golive-note">

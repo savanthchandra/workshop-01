@@ -12,6 +12,7 @@ export function Workbench() {
   const project = projects.find((p) => p.id === activeId) ?? projects[0]
   const [railOpen, setRailOpen] = useState(false)
   const [panelOpen, setPanelOpen] = useState(false)
+  const [panelTab, setPanelTab] = useState<'code' | 'wokwi'>('code')
   const parts = useLab((s) => s.parts)
   const partsById = useMemo(() => new Map(parts.map((p) => [p.id, p])), [parts])
   const sim = useSim(project, partsById)
@@ -77,6 +78,17 @@ export function Workbench() {
                 {running && <span className="mono dim">{sim.speed.toFixed(2)}× real time</span>}
                 {stale && <span className="mono amber">CODE CHANGED · PRESS RUN TO RELOAD</span>}
                 <span style={{ flex: 1 }} />
+                {sim.status === 'offline' && (
+                  <button
+                    className="icon-btn on"
+                    onClick={() => {
+                      setPanelTab('wokwi')
+                      setPanelOpen(true)
+                    }}
+                  >
+                    OPEN WOKWI TAB ›
+                  </button>
+                )}
                 {running && (
                   <button className="icon-btn" onClick={sim.toggleMute}>
                     {sim.muted ? '🔈 MUTED' : '🔊 SOUND'}
@@ -96,7 +108,7 @@ export function Workbench() {
           )}
         </section>
 
-        {project && <BenchPanel project={project} open={panelOpen} onClose={() => setPanelOpen(false)} />}
+        {project && <BenchPanel project={project} open={panelOpen} onClose={() => setPanelOpen(false)} tab={panelTab} onTabChange={setPanelTab} />}
       </div>
     </>
   )

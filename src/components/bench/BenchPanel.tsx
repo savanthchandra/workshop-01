@@ -60,11 +60,22 @@ function CodeEditor({ value, onChange }: { value: string; onChange: (v: string) 
   )
 }
 
-export function BenchPanel({ project, open, onClose }: { project: Project; open: boolean; onClose: () => void }) {
+export function BenchPanel({
+  project,
+  open,
+  onClose,
+  tab,
+  onTabChange,
+}: {
+  project: Project
+  open: boolean
+  onClose: () => void
+  tab: 'code' | 'wokwi'
+  onTabChange: (t: 'code' | 'wokwi') => void
+}) {
   const { patch, setStage, deleteProject, clearWires } = useBench.getState()
   const parts = useLab((s) => s.parts)
   const partsById = useMemo(() => new Map(parts.map((p) => [p.id, p])), [parts])
-  const [tab, setTab] = useState<'code' | 'wokwi'>('code')
   const [armDelete, setArmDelete] = useState(false)
   const wk = useMemo(() => (tab === 'wokwi' ? toWokwi(project, partsById) : null), [tab, project, partsById])
 
@@ -106,10 +117,10 @@ export function BenchPanel({ project, open, onClose }: { project: Project; open:
       </div>
 
       <div className="tabs" role="tablist">
-        <button role="tab" aria-selected={tab === 'code'} className={tab === 'code' ? 'on' : ''} onClick={() => setTab('code')}>
+        <button role="tab" aria-selected={tab === 'code'} className={tab === 'code' ? 'on' : ''} onClick={() => onTabChange('code')}>
           {'</>'} CODE
         </button>
-        <button role="tab" aria-selected={tab === 'wokwi'} className={tab === 'wokwi' ? 'on' : ''} onClick={() => setTab('wokwi')}>
+        <button role="tab" aria-selected={tab === 'wokwi'} className={tab === 'wokwi' ? 'on' : ''} onClick={() => onTabChange('wokwi')}>
           WOKWI
         </button>
       </div>

@@ -68,7 +68,7 @@ function ZoneCard({ pos, idx, title, body, layer, onClick }: CardProps) {
     <button className={`panel corners zone-card ${pos} ${layer ? 'locked' : ''}`} onClick={onClick} onMouseEnter={sfx.hover}>
       <span className="cnr" />
       <div className="label">{idx}</div>
-      <h3>{title}</h3>
+      <h2>{title}</h2>
       <p>{body}</p>
       {layer ? <div className="lockline">🔒 UNLOCKS IN LAYER {layer}</div> : <div className="lockline c">ENTER ›</div>}
     </button>
@@ -100,7 +100,7 @@ export function Hub({ onNav }: { onNav: (z: ZoneId) => void }) {
         <div className="hub-core">
           <Rings />
           <div className="hub-core-label">
-            <b>W·01</b>
+            <h1>W·01</h1>
             <span className="label" style={{ fontSize: 10, letterSpacing: '.3em' }}>
               CORE ONLINE
             </span>

@@ -79,12 +79,14 @@ export function useSim(project: Project | undefined, partsById: Map<string, Part
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code: project.code }),
       })
-      if (r.status === 404) throw new Error('offline')
+      if (r.status === 404 || r.status === 405 || !r.headers.get('content-type')?.includes('application/json')) {
+        throw new Error('offline')
+      }
       res = await r.json()
     } catch {
       void audio?.close()
       setStatus('offline')
-      setErrors('Holo-Sim compiles on the lab laptop, so it only runs in the local version (npm run dev + arduino-cli).\nOnline: open </> CODE → WOKWI to simulate this project in Wokwi instead.')
+      setErrors('Holo-Sim compiles locally via arduino-cli (npm run dev), so it is unavailable on static hosting.\nOnline: switch to the WOKWI tab in the right panel to simulate this project in your browser.')
       return
     }
     if (!res.ok || !res.hex) {

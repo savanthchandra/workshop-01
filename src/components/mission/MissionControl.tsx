@@ -120,6 +120,11 @@ export function MissionControl() {
     <>
       <div className="grid-bg" />
       <div className="mission">
+        <div className="wall-head" style={{ marginBottom: 0 }}>
+          <h1>
+            MISSION CTRL <span className="dim" style={{ fontSize: 14 }}>/ PROJECT BOARD</span>
+          </h1>
+        </div>
         <div className="screens">
           <div className="panel screen">
             <div className="label">Projects</div>
@@ -194,7 +199,7 @@ export function MissionControl() {
                 >
                   <header>
                     <span className="col-dot" />
-                    {s.label}
+                    <h2>{s.label}</h2>
                     <span className="mono dim">{col.length}</span>
                   </header>
                   <div className="col-cards">

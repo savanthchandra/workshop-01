@@ -118,7 +118,7 @@ export function Hub({ onNav }: { onNav: (z: ZoneId) => void }) {
             </>
           }
         />
-        <ZoneCard pos="bl" idx="ZONE 03" title="PROJECT BAY" layer={3} onClick={() => onNav('bay')} body={<>On turntable: <span className="c">PiCar-B Rover</span></>} />
+        <ZoneCard pos="bl" idx="ZONE 03" title="PROJECT BAY" onClick={() => onNav('bay')} body={<>On turntable: <span className="c">PiCar-B Rover</span> · explode · build · drive</>} />
         <ZoneCard pos="br" idx="ZONE 04" title="MISSION CTRL" layer={4} onClick={() => onNav('mission')} body="Idea → Simulated → Built · photo logs" />
       </div>
       <div className="status-strip">

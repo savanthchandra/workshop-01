@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import { Armory } from './components/armory/Armory'
 import { BootSequence } from './components/BootSequence'
 import { Workbench } from './components/bench/Workbench'
@@ -8,6 +8,9 @@ import { sfx } from './lib/sfx'
 import { toast, useToast } from './lib/toast'
 import { useLab } from './store/useLab'
 import { zoneById, type ZoneId } from './zones'
+
+// the 3D bay pulls in Three.js, so it loads only when you open it
+const ProjectBay = lazy(() => import('./components/bay/ProjectBay'))
 
 const readHash = (): ZoneId => {
   const z = zoneById(location.hash.slice(1))
@@ -60,7 +63,17 @@ export default function App() {
         <div className="cursor-glow" />
         <div className="scanline" />
         <main key={zone} className="zone zone-enter">
-          {zone === 'armory' ? <Armory /> : zone === 'workbench' ? <Workbench /> : <Hub onNav={nav} />}
+          {zone === 'armory' ? (
+            <Armory />
+          ) : zone === 'workbench' ? (
+            <Workbench />
+          ) : zone === 'bay' ? (
+            <Suspense fallback={<div className="empty" style={{ paddingTop: '30vh' }}>◌ MATERIALIZING HOLOGRAM…</div>}>
+              <ProjectBay />
+            </Suspense>
+          ) : (
+            <Hub onNav={nav} />
+          )}
         </main>
         <div className="crt" />
       </div>

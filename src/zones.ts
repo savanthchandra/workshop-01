@@ -11,7 +11,7 @@ export const ZONES: ZoneInfo[] = [
   { id: 'hub', label: 'HUB' },
   { id: 'armory', label: 'ARMORY' },
   { id: 'workbench', label: 'WORKBENCH' },
-  { id: 'bay', label: 'PROJECT BAY', layer: 3 },
+  { id: 'bay', label: 'PROJECT BAY' },
   { id: 'mission', label: 'MISSION CTRL', layer: 4 },
 ]
 

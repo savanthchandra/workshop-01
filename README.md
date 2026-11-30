@@ -14,7 +14,7 @@ npm run build    # production build in dist/
 1. **Shell + Armory** ✅ boot intro, hub, parts wall (60 parts), add/edit/delete, status, export/import
 2. **Workbench** ✅ projects (Idea → Simulated → Built), holographic Arduino Uno, drag parts in, click pin → pin to wire, code editor, one-click export to Wokwi (diagram.json + sketch + libraries), 4 starter projects
 2.5 **Holo-Sim** ✅ our own simulator: ▶ RUN compiles the sketch with arduino-cli and runs the real program on an emulated ATmega328P (avr8js) at real time. LEDs glow (incl. PWM colour mixing), buzzers play the real tone, ultrasonic/analog sensors get sliders, buttons/switches are holdable, servos show their angle, DHT11/22 (real one-wire timing, temp/humidity sliders), SD card (SPI + 8 MB FAT16 card, files listed and downloadable), IR receiver (NEC remote keypad), Serial Monitor shows output
-3. Project bay: 3D turntable, exploded view (rover first)
+3. **Project Bay** ✅ 3D holographic PiCar-B on a turntable (Three.js / React Three Fiber): orbit + zoom, explode slider, tap a part for its Armory card, 18-step assembly guide, Go-Live mock-up (simulated camera feed, drive pad / WASD, head pan & tilt, LED colour, battery). Loads lazily so the rest of the site stays light
 4. Mission control + live rover control (needs Raspberry Pi 3B+)
 
 ## Data

@@ -66,22 +66,30 @@ export function useSim(project: Project | undefined, partsById: Map<string, Part
     projectId: string
     cleanup?: () => void
   } | null>(null)
+  const runSeq = useRef(0)
 
   const stop = useCallback(() => {
+    runSeq.current += 1
     const l = live.current
-    if (!l) return
+    if (!l) {
+      setStatus((s) => (s === 'compiling' ? 'idle' : s))
+      setCompileMsg('')
+      return
+    }
     cancelAnimationFrame(l.raf)
     l.cleanup?.()
     l.devices.forEach((d) => d.dispose?.())
     void l.audio?.close()
     live.current = null
     setRunningCode(null)
-    setStatus((s) => (s === 'running' ? 'idle' : s))
+    setCompileMsg('')
+    setStatus((s) => (s === 'running' || s === 'compiling' ? 'idle' : s))
   }, [])
 
   const run = useCallback(async () => {
     if (!project) return
     stop()
+    const seq = ++runSeq.current
     // create audio inside the click so the browser allows sound
     let audio: AudioContext | null = null
     try {
@@ -116,8 +124,14 @@ export function useSim(project: Project | undefined, partsById: Map<string, Part
       res = { ...serverRes, flash: flashFrom(serverRes.output ?? '') ?? undefined }
     } else {
       // 2) Live site (or no arduino-cli): compile right here in the browser
-      const b = await compileInBrowser(project.code, (t) => setCompileMsg(t))
+      const b = await compileInBrowser(project.code, (t) => {
+        if (runSeq.current === seq) setCompileMsg(t)
+      })
       res = { ok: b.ok, hex: b.hex, output: b.log, flash: b.flash }
+      if (runSeq.current !== seq) {
+        void audio?.close()
+        return
+      }
       if (!b.ok && /could not be loaded|crashed|Compiler error/i.test(b.log)) {
         void audio?.close()
         setStatus('offline')
@@ -125,6 +139,10 @@ export function useSim(project: Project | undefined, partsById: Map<string, Part
         setErrors(`${b.log}\nThe in-browser compiler couldn't start. Check your connection and press RUN again, or use the WOKWI tab.`)
         return
       }
+    }
+    if (runSeq.current !== seq) {
+      void audio?.close()
+      return
     }
     setCompileMsg('')
     if (!res.ok || !res.hex) {
@@ -191,9 +209,10 @@ export function useSim(project: Project | undefined, partsById: Map<string, Part
     state.raf = requestAnimationFrame(loop)
   }, [project, partsById, stop])
 
-  // stop when switching projects or leaving the Workbench
+  // stop when switching projects or leaving the Workbench (also cancels any in-flight compile)
   useEffect(() => {
-    if (live.current && live.current.projectId !== project?.id) stop()
+    if ((live.current && live.current.projectId !== project?.id) || status === 'compiling') stop()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project?.id, stop])
   useEffect(() => stop, [stop])
 

@@ -52,7 +52,7 @@ export function Credits({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="panel corners modal credits" role="dialog" aria-label="Credits and licences">
+      <div className="panel corners modal credits" role="dialog" aria-modal="true" aria-label="Credits and licences">
         <span className="cnr" />
         <h2>CREDITS & LICENCES</h2>
         <p className="dim" style={{ marginBottom: 14 }}>

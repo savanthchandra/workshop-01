@@ -26,7 +26,7 @@ npm run build    # production build in dist/
 brew install arduino-cli
 arduino-cli core install arduino:avr
 ```
-Optional libraries for sketches that use them: `arduino-cli lib install "SD" "DHT sensor library" "IRremote"`.
+Libraries used by the starters (installed 2026-11-30): `arduino-cli lib install "SD" "DHT sensor library" "IRremote"`.
 Holo-Sim only works under `npm run dev` (it compiles on this Mac). Parts it can't simulate yet show "USE WOKWI".
 
 ## Shortcuts

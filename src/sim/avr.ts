@@ -2,6 +2,7 @@
 import {
   AVRADC,
   AVRIOPort,
+  AVRSPI,
   AVRTimer,
   AVRUSART,
   CPU,
@@ -11,6 +12,7 @@ import {
   portBConfig,
   portCConfig,
   portDConfig,
+  spiConfig,
   timer0Config,
   timer1Config,
   timer2Config,
@@ -63,6 +65,7 @@ export class Uno {
   readonly ports: Record<PortName, AVRIOPort>
   readonly usart: AVRUSART
   readonly adc: AVRADC
+  readonly spi: AVRSPI
   readonly timers: AVRTimer[]
   private watched = new Map<string, PinStats>()
   private edgeListeners: EdgeListener[] = []
@@ -81,6 +84,12 @@ export class Uno {
     }
     this.usart = new AVRUSART(this.cpu, usart0Config, FREQ)
     this.adc = new AVRADC(this.cpu, adcConfig)
+    // SPI bus with nothing attached yet: every transfer reads back 0xFF (like an empty socket),
+    // so libraries such as SD fail cleanly instead of waiting forever.
+    this.spi = new AVRSPI(this.cpu, spiConfig, FREQ)
+    this.spi.onByte = () => {
+      this.cpu.addClockEvent(() => this.spi.completeTransfer(0xff), this.spi.transferCycles)
+    }
 
     for (const name of ['B', 'C', 'D'] as PortName[]) {
       this.ports[name].addListener((value, old) => {

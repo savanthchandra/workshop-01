@@ -1,0 +1,75 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Armory } from './components/armory/Armory'
+import { BootSequence } from './components/BootSequence'
+import { HudBar } from './components/HudBar'
+import { Hub } from './components/Hub'
+import { sfx } from './lib/sfx'
+import { toast, useToast } from './lib/toast'
+import { useLab } from './store/useLab'
+import { zoneById, type ZoneId } from './zones'
+
+const readHash = (): ZoneId => {
+  const z = zoneById(location.hash.slice(1))
+  return z && !z.layer ? z.id : 'hub'
+}
+
+export default function App() {
+  const bootSeen = useLab((s) => s.bootSeen)
+  const setBootSeen = useLab((s) => s.setBootSeen)
+  const [booting, setBooting] = useState(!bootSeen)
+  const [zone, setZone] = useState<ZoneId>(readHash)
+  const t = useToast()
+
+  const nav = useCallback((z: ZoneId) => {
+    const info = zoneById(z)
+    if (info?.layer) {
+      sfx.denied()
+      toast(`${info.label} · ACCESS LOCKED · UNLOCKS IN LAYER ${info.layer}`)
+      return
+    }
+    sfx.click()
+    location.hash = z
+  }, [])
+
+  useEffect(() => {
+    const onHash = () => setZone(readHash())
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
+
+  // cursor-following glow
+  useEffect(() => {
+    const move = (e: PointerEvent) => {
+      document.documentElement.style.setProperty('--mx', `${e.clientX}px`)
+      document.documentElement.style.setProperty('--my', `${e.clientY}px`)
+    }
+    window.addEventListener('pointermove', move)
+    return () => window.removeEventListener('pointermove', move)
+  }, [])
+
+  const doneBooting = useCallback(() => {
+    setBooting(false)
+    setBootSeen(true)
+    sfx.humOn()
+  }, [setBootSeen])
+
+  return (
+    <>
+      <div className="world">
+        <div className="cursor-glow" />
+        <div className="scanline" />
+        <main key={zone} className="zone zone-enter">
+          {zone === 'armory' ? <Armory /> : <Hub onNav={nav} />}
+        </main>
+        <div className="crt" />
+      </div>
+      <HudBar zone={zone} onNav={nav} onReplay={() => setBooting(true)} />
+      {t.msg && (
+        <div key={t.key} className="toast" role="status">
+          {t.msg}
+        </div>
+      )}
+      {booting && <BootSequence onDone={doneBooting} />}
+    </>
+  )
+}

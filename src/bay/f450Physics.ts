@@ -1,4 +1,5 @@
-// ArduPilot / PX4-class Autonomous GPS Quadcopter physics + waypoint mission controller.
+// ArduPilot / PX4-class Autonomous GPS Quadcopter physics, waypoint missions,
+// live parameters, wind/failsafes, and MAVLink telemetry log.
 // Coordinate system matches Three.js BayScene: x = North/forward, y = Altitude/up, z = East/right.
 
 export type F450Mode = 'loiter' | 'auto' | 'rtl' | 'stabilize'
@@ -16,6 +17,27 @@ export interface F450Input {
   pitch: number // -1..1
   roll: number // -1..1
   yaw: number // -1..1
+}
+
+export interface F450Params {
+  WPNAV_SPEED: number // m/s (0.8..5.0)
+  RTL_ALT: number // m (1.2..4.0)
+  ATC_ANG_RLL_P: number // attitude P gain (3.0..12.0)
+  ATC_RAT_D: number // rate D damping (0.6..3.5)
+  BATT_LOW_VOLT: number // V (10.6..12.2) triggers auto RTL failsafe
+}
+
+export interface F450Env {
+  windSpeed: number // m/s (0..4.5)
+  windDirDeg: number // 0..360 deg
+  gpsLost: boolean
+}
+
+export interface MavMsg {
+  id: number
+  time: string
+  type: 'STATUSTEXT' | 'HEARTBEAT' | 'ATTITUDE' | 'GPS' | 'WARN'
+  text: string
 }
 
 export interface F450State {
@@ -49,11 +71,33 @@ export interface F450State {
   currentA: number // Amps
   sats: number
   flightTime: number
+  /** ArduPilot params, environment & MAVLink log */
+  params: F450Params
+  env: F450Env
+  failsafeActive: string | null
+  mavLog: MavMsg[]
+  mavTimer: number
+  mavSeq: number
+  battFailsafeTripped: boolean
+}
+
+export const DEFAULT_F450_PARAMS: F450Params = {
+  WPNAV_SPEED: 2.5,
+  RTL_ALT: 2.4,
+  ATC_ANG_RLL_P: 7.2,
+  ATC_RAT_D: 1.9,
+  BATT_LOW_VOLT: 11.1,
+}
+
+export const DEFAULT_F450_ENV: F450Env = {
+  windSpeed: 0,
+  windDirDeg: 45,
+  gpsLost: false,
 }
 
 export const MISSIONS: Record<string, { label: string; waypoints: Waypoint[] }> = {
   square: {
-    label: 'SQUARE SURVEY',
+    label: 'SQUARE',
     waypoints: [
       { id: 'wp1', label: 'WP1', x: 2.6, y: 2.0, z: -2.6 },
       { id: 'wp2', label: 'WP2', x: 2.6, y: 2.3, z: 2.6 },
@@ -62,14 +106,14 @@ export const MISSIONS: Record<string, { label: string; waypoints: Waypoint[] }> 
     ],
   },
   orbit: {
-    label: 'ORBIT SCAN',
+    label: 'ORBIT',
     waypoints: [0, 1, 2, 3, 4, 5].map((i) => {
       const a = (i / 6) * Math.PI * 2
       return { id: `orb${i + 1}`, label: `WP${i + 1}`, x: Number((Math.cos(a) * 2.8).toFixed(2)), y: 2.1, z: Number((Math.sin(a) * 2.8).toFixed(2)) }
     }),
   },
   climb: {
-    label: 'ALTITUDE TEST',
+    label: 'ALTITUDE',
     waypoints: [
       { id: 'c1', label: 'WP1', x: 0, y: 1.5, z: 0 },
       { id: 'c2', label: 'WP2', x: 2.4, y: 3.1, z: 0 },
@@ -82,6 +126,15 @@ export const MISSIONS: Record<string, { label: string; waypoints: Waypoint[] }> 
 // Base home GPS coordinates (IIT KGP campus)
 export const HOME_LAT = 22.31492
 export const HOME_LON = 87.31054
+export const ARENA_R = 4.6
+
+const nowStamp = () => new Date().toTimeString().slice(0, 8)
+
+export function pushMav(s: F450State, type: MavMsg['type'], text: string) {
+  s.mavSeq += 1
+  s.mavLog.push({ id: s.mavSeq, time: nowStamp(), type, text })
+  if (s.mavLog.length > 48) s.mavLog.splice(0, s.mavLog.length - 48)
+}
 
 export const createF450State = (): F450State => ({
   x: 0,
@@ -103,7 +156,7 @@ export const createF450State = (): F450State => ({
   targetY: 0,
   targetZ: 0,
   missionName: 'square',
-  waypoints: MISSIONS.square.waypoints,
+  waypoints: MISSIONS.square.waypoints.map((w) => ({ ...w })),
   wpIndex: 0,
   rtlPhase: 'climb',
   batteryPct: 96,
@@ -111,6 +164,16 @@ export const createF450State = (): F450State => ({
   currentA: 0.8,
   sats: 14,
   flightTime: 0,
+  params: { ...DEFAULT_F450_PARAMS },
+  env: { ...DEFAULT_F450_ENV },
+  failsafeActive: null,
+  mavLog: [
+    { id: 1, time: nowStamp(), type: 'STATUSTEXT', text: 'ArduCopter V4.5 (Browser SITL) ready' },
+    { id: 2, time: nowStamp(), type: 'STATUSTEXT', text: 'EKF3 IMU0 is using GPS (14 sats · 3D FIX)' },
+  ],
+  mavTimer: 0,
+  mavSeq: 2,
+  battFailsafeTripped: false,
 })
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
@@ -119,11 +182,30 @@ const wrapAngle = (a: number) => ((a + Math.PI * 3) % (Math.PI * 2)) - Math.PI
 const GRAVITY = 9.81
 const MAX_THRUST = 19.2
 const HOVER = GRAVITY / MAX_THRUST
-const ARENA_R = 4.6
 const MAX_ALT = 4.5
 
 export function stepF450(s: F450State, input: F450Input, dtRaw: number): F450State {
   const dt = Math.min(dtRaw, 0.04)
+
+  // GPS satellite count reflects GPS loss simulation
+  s.sats = s.env.gpsLost ? 0 : 14
+
+  // Periodic MAVLink HEARTBEAT / ATTITUDE / GPS telemetry stream (~1 Hz)
+  s.mavTimer += dt
+  if (s.mavTimer >= 1.2) {
+    s.mavTimer = 0
+    const rDeg = ((s.roll * 180) / Math.PI).toFixed(1)
+    const pDeg = ((s.pitch * 180) / Math.PI).toFixed(1)
+    const hdg = Math.round(((s.yaw * 180) / Math.PI + 360) % 360)
+    pushMav(
+      s,
+      'HEARTBEAT',
+      `mode=${s.mode.toUpperCase()} armed=${s.armed ? 1 : 0} alt=${s.y.toFixed(1)}m bat=${s.voltage.toFixed(1)}V`,
+    )
+    if (s.armed) {
+      pushMav(s, 'ATTITUDE', `roll=${rDeg}° pitch=${pDeg}° yaw=${hdg}° curr=${s.currentA.toFixed(1)}A`)
+    }
+  }
 
   if (!s.armed || s.batteryPct <= 0.5) {
     s.motors = [s.motors[0] * 0.84, s.motors[1] * 0.84, s.motors[2] * 0.84, s.motors[3] * 0.84]
@@ -148,27 +230,42 @@ export function stepF450(s: F450State, input: F450Input, dtRaw: number): F450Sta
 
   s.flightTime += dt
 
+  // ---- Failsafe checks
+  if (s.env.gpsLost && s.mode !== 'stabilize') {
+    s.mode = 'stabilize'
+    s.failsafeActive = 'GPS LOST → STABILIZE'
+    pushMav(s, 'WARN', 'GPS Glitch: 0 sats (NO FIX) → fallback STABILIZE')
+  } else if (!s.env.gpsLost && s.failsafeActive === 'GPS LOST → STABILIZE') {
+    s.failsafeActive = null
+    pushMav(s, 'STATUSTEXT', 'GPS lock restored (14 sats · 3D FIX)')
+  }
+
+  if (!s.battFailsafeTripped && s.voltage <= s.params.BATT_LOW_VOLT && !s.env.gpsLost) {
+    s.battFailsafeTripped = true
+    s.mode = 'rtl'
+    s.rtlPhase = 'climb'
+    s.failsafeActive = `LOW BATT (${s.voltage.toFixed(1)}V) → RTL`
+    pushMav(s, 'WARN', `Battery Failsafe (${s.voltage.toFixed(1)}V ≤ ${s.params.BATT_LOW_VOLT.toFixed(1)}V) → RTL`)
+  }
+
   let desiredPitch = 0
   let desiredRoll = 0
   let desiredYawRate = input.yaw * 1.8
   let baseThrottle = clamp(input.throttle, 0, 1)
 
-  const maxTilt = 0.34 // ~19.5° crisp autopilot bank
+  const maxTilt = 0.36 // ~20.6° autopilot bank
 
-  // Helper: GPS position controller driving toward (tx, ty, tz)
-  const flyTo = (tx: number, ty: number, tz: number, maxSpeed = 2.4, faceTarget = false) => {
+  const flyTo = (tx: number, ty: number, tz: number, maxSpeed = s.params.WPNAV_SPEED, faceTarget = false) => {
     const dx = tx - s.x
     const dz = tz - s.z
     const dist = Math.hypot(dx, dz)
 
-    // World velocity command
-    const speed = Math.min(maxSpeed, dist * 1.35)
+    const speed = Math.min(maxSpeed, dist * 1.4)
     const vxCmd = dist > 0.05 ? (dx / dist) * speed : 0
     const vzCmd = dist > 0.05 ? (dz / dist) * speed : 0
 
-    // Convert world acceleration command into drone body frame (x = forward, z = right)
-    const axWorld = clamp((vxCmd - s.vx) * 2.2, -4.2, 4.2)
-    const azWorld = clamp((vzCmd - s.vz) * 2.2, -4.2, 4.2)
+    const axWorld = clamp((vxCmd - s.vx) * 2.3, -4.6, 4.6)
+    const azWorld = clamp((vzCmd - s.vz) * 2.3, -4.6, 4.6)
     const cy = Math.cos(s.yaw)
     const sy = Math.sin(s.yaw)
     const axLocal = axWorld * cy - azWorld * sy
@@ -183,7 +280,6 @@ export function stepF450(s: F450State, input: F450Input, dtRaw: number): F450Sta
       desiredYawRate = clamp(yawErr * 2.2, -1.6, 1.6)
     }
 
-    // Altitude hold PID
     if (ty <= 0.02 && s.y < 0.06) {
       baseThrottle = 0.08
     } else {
@@ -196,19 +292,27 @@ export function stepF450(s: F450State, input: F450Input, dtRaw: number): F450Sta
 
   if (s.mode === 'auto' && s.waypoints.length > 0) {
     const wp = s.waypoints[s.wpIndex % s.waypoints.length]
-    const dist = flyTo(wp.x, wp.y, wp.z, 2.5, true)
+    const dist = flyTo(wp.x, wp.y, wp.z, s.params.WPNAV_SPEED, true)
     if (dist < 0.28 && Math.abs(wp.y - s.y) < 0.25) {
+      pushMav(s, 'STATUSTEXT', `Mission: reached ${wp.label} (${wp.x.toFixed(1)}, ${wp.z.toFixed(1)}, ${wp.y.toFixed(1)}m)`)
       s.wpIndex = (s.wpIndex + 1) % s.waypoints.length
     }
   } else if (s.mode === 'rtl') {
     const homeDist = Math.hypot(s.x, s.z)
+    const rtlAlt = s.params.RTL_ALT
     if (s.rtlPhase === 'climb') {
-      const safeAlt = Math.max(s.y, 2.4)
-      flyTo(s.x, safeAlt, s.z, 0.5, false)
-      if (s.y >= 2.25 || homeDist < 0.3) s.rtlPhase = 'return'
+      const safeAlt = Math.max(s.y, rtlAlt)
+      flyTo(s.x, safeAlt, s.z, 0.6, false)
+      if (s.y >= rtlAlt - 0.15 || homeDist < 0.3) {
+        s.rtlPhase = 'return'
+        pushMav(s, 'STATUSTEXT', `RTL: returning home at ${rtlAlt.toFixed(1)}m`)
+      }
     } else if (s.rtlPhase === 'return') {
-      const d = flyTo(0, 2.4, 0, 2.6, true)
-      if (d < 0.25) s.rtlPhase = 'land'
+      const d = flyTo(0, rtlAlt, 0, s.params.WPNAV_SPEED, true)
+      if (d < 0.25) {
+        s.rtlPhase = 'land'
+        pushMav(s, 'STATUSTEXT', 'RTL: overhead home, descending to land')
+      }
     } else {
       flyTo(0, 0, 0, 0.8, false)
       if (s.y <= 0.05 && Math.abs(s.vy) < 0.15) {
@@ -216,32 +320,31 @@ export function stepF450(s: F450State, input: F450Input, dtRaw: number): F450Sta
         s.armed = false
         s.mode = 'loiter'
         s.rtlPhase = 'climb'
+        pushMav(s, 'STATUSTEXT', 'Landed safely — motors disarmed')
         return s
       }
     }
   } else if (s.mode === 'loiter') {
-    // Pilot nudges GPS target when sticks move; otherwise locks position
     const stickAlt = (input.throttle - 0.5) * 2
     if (Math.abs(stickAlt) > 0.12) s.targetY = clamp(s.targetY + stickAlt * 1.8 * dt, 0, MAX_ALT)
 
     if (Math.abs(input.pitch) > 0.05 || Math.abs(input.roll) > 0.05) {
       const cy = Math.cos(s.yaw)
       const sy = Math.sin(s.yaw)
-      const worldDx = (input.pitch * cy + input.roll * sy) * 2.5 * dt
-      const worldDz = (-input.pitch * sy + input.roll * cy) * 2.5 * dt
+      const worldDx = (input.pitch * cy + input.roll * sy) * s.params.WPNAV_SPEED * dt
+      const worldDz = (-input.pitch * sy + input.roll * cy) * s.params.WPNAV_SPEED * dt
       s.targetX = clamp(s.targetX + worldDx, -ARENA_R, ARENA_R)
       s.targetZ = clamp(s.targetZ + worldDz, -ARENA_R, ARENA_R)
     }
-    flyTo(s.targetX, s.targetY, s.targetZ, 2.4, false)
+    flyTo(s.targetX, s.targetY, s.targetZ, s.params.WPNAV_SPEED, false)
   } else {
-    // STABILIZE
     desiredPitch = input.pitch * maxTilt
     desiredRoll = input.roll * maxTilt
   }
 
-  // Attitude PID
-  const kp = 7.2
-  const kd = 1.9
+  // Attitude PID using live ArduPilot parameters
+  const kp = s.params.ATC_ANG_RLL_P
+  const kd = s.params.ATC_RAT_D
   const rollTorque = (desiredRoll - s.roll) * kp - s.p * kd
   const pitchTorque = (desiredPitch - s.pitch) * kp - s.q * kd
   const yawTorque = (desiredYawRate - s.r) * 3.6
@@ -280,9 +383,19 @@ export function stepF450(s: F450State, input: F450Input, dtRaw: number): F450Sta
   const ax = localAx * cy + localAz * sy
   const az = -localAx * sy + localAz * cy
 
-  s.vx += (ax - s.vx * 1.35) * dt
+  // Simulated wind + gusts when airborne
+  let windAx = 0
+  let windAz = 0
+  if (s.y > 0.08 && s.env.windSpeed > 0.05) {
+    const gust = 1 + 0.35 * Math.sin(s.flightTime * 2.1) + 0.2 * Math.cos(s.flightTime * 4.7)
+    const wRad = (s.env.windDirDeg * Math.PI) / 180
+    windAx = Math.cos(wRad) * s.env.windSpeed * gust * 0.65
+    windAz = Math.sin(wRad) * s.env.windSpeed * gust * 0.65
+  }
+
+  s.vx += (ax + windAx - s.vx * 1.35) * dt
   s.vy += (ay - s.vy * 0.72) * dt
-  s.vz += (az - s.vz * 1.35) * dt
+  s.vz += (az + windAz - s.vz * 1.35) * dt
 
   s.x = clamp(s.x + s.vx * dt, -ARENA_R, ARENA_R)
   s.y = clamp(s.y + s.vy * dt, 0, MAX_ALT)
@@ -295,7 +408,6 @@ export function stepF450(s: F450State, input: F450Input, dtRaw: number): F450Sta
     s.vz *= 0.84
   }
 
-  // 3S LiPo current & voltage simulation
   s.currentA = 1.2 + avgMotor * 24.5
   s.batteryPct = Math.max(0, s.batteryPct - (0.025 + avgMotor * 0.14) * dt)
   s.voltage = 10.6 + (s.batteryPct / 100) * 2.0 - avgMotor * 0.25

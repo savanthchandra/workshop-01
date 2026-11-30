@@ -3,7 +3,7 @@ import { benchSteps } from '../../bay/benchSteps'
 import { DRONE_PARTS, type DronePartDef } from '../../bay/drone'
 import { createDroneState, DEFAULT_PID, type DroneInput, type DroneState, type PidConfig } from '../../bay/dronePhysics'
 import { F450_PARTS, type F450PartDef } from '../../bay/f450'
-import { createF450State, MISSIONS, type F450Input, type F450State } from '../../bay/f450Physics'
+import { createF450State, MISSIONS, type F450Input, type F450State, type Waypoint } from '../../bay/f450Physics'
 import { ROVER_PARTS } from '../../bay/rover'
 import { sfx } from '../../lib/sfx'
 import { useBench } from '../../store/useBench'
@@ -125,20 +125,20 @@ export default function ProjectBay() {
 
   const f450StateRef = useRef<F450State>(createF450State())
   const f450InputRef = useRef<F450Input>({ throttle: 0.5, pitch: 0, roll: 0, yaw: 0 })
-  const [f450MissionKey, setF450MissionKey] = useState('square')
+  const [f450Waypoints, setF450Waypoints] = useState<Waypoint[]>(() => MISSIONS.square.waypoints.map((w) => ({ ...w })))
   const [f450WpIdx, setF450WpIdx] = useState(0)
-  const onF450MissionSync = useCallback((wpIndex: number, missionKey: string) => {
+  const onF450MissionSync = useCallback((wpIndex: number, waypoints: Waypoint[]) => {
     setF450WpIdx(wpIndex)
-    setF450MissionKey(missionKey)
+    setF450Waypoints(waypoints)
   }, [])
   const f450Live = useMemo(
     () => ({
       stateRef: f450StateRef,
       inputRef: f450InputRef,
-      waypoints: (MISSIONS[f450MissionKey] ?? MISSIONS.square).waypoints,
+      waypoints: f450Waypoints,
       activeWpIndex: f450WpIdx,
     }),
-    [f450MissionKey, f450WpIdx],
+    [f450Waypoints, f450WpIdx],
   )
 
   const parts = useLab((s) => s.parts)

@@ -197,6 +197,9 @@ export function BenchPanel({ project, open, onClose }: { project: Project; open:
               setTimeout(() => setArmDelete(false), 3000)
               return
             }
+            // remove the project's log photos from disk too (dev server only; ignored elsewhere)
+            for (const url of (project.log ?? []).flatMap((l) => l.photos))
+              void fetch('/api/photos/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) }).catch(() => {})
             deleteProject(project.id)
             toast('PROJECT DELETED')
           }}

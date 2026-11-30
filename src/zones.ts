@@ -12,7 +12,7 @@ export const ZONES: ZoneInfo[] = [
   { id: 'armory', label: 'ARMORY' },
   { id: 'workbench', label: 'WORKBENCH' },
   { id: 'bay', label: 'PROJECT BAY' },
-  { id: 'mission', label: 'MISSION CTRL', layer: 4 },
+  { id: 'mission', label: 'MISSION CTRL' },
 ]
 
 export const zoneById = (id: string) => ZONES.find((z) => z.id === id)

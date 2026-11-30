@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { STARTERS } from '../bench/starters'
-import { uid, type PinRef, type Project, type Stage } from '../bench/types'
+import { STAGES, uid, type LogEntry, type PinRef, type Project, type Stage } from '../bench/types'
 
 const sameRef = (a: PinRef, b: PinRef) => a.node === b.node && a.pin === b.pin
 
@@ -20,6 +20,8 @@ interface BenchState {
   removeWire: (id: string, wireId: string) => void
   clearWires: (id: string) => void
   replaceProjects: (projects: Project[]) => void
+  addLog: (id: string, text: string, photos: string[]) => void
+  removeLog: (id: string, logId: string) => void
 }
 
 export const useBench = create<BenchState>()(
@@ -58,7 +60,25 @@ export const useBench = create<BenchState>()(
             return { projects, activeId: s.activeId === id ? (projects[0]?.id ?? null) : s.activeId }
           }),
         patch: (id, p) => edit(id, (x) => ({ ...x, ...p })),
-        setStage: (id, stage) => edit(id, (x) => ({ ...x, stage })),
+        setStage: (id, stage) =>
+          edit(id, (x) =>
+            x.stage === stage
+              ? x
+              : {
+                  ...x,
+                  stage,
+                  log: [
+                    ...(x.log ?? []),
+                    { id: uid('l'), date: new Date().toISOString(), stage, text: `Moved to ${STAGES.find((s) => s.id === stage)?.label}`, photos: [], auto: true },
+                  ],
+                },
+          ),
+        addLog: (id, text, photos) =>
+          edit(id, (x) => ({
+            ...x,
+            log: [...(x.log ?? []), { id: uid('l'), date: new Date().toISOString(), stage: x.stage, text, photos } satisfies LogEntry],
+          })),
+        removeLog: (id, logId) => edit(id, (x) => ({ ...x, log: (x.log ?? []).filter((l) => l.id !== logId) })),
         addPart: (id, partId, x, y) => edit(id, (p) => ({ ...p, placed: [...p.placed, { uid: uid('n'), partId, x, y }] })),
         movePart: (id, placedUid, x, y) =>
           edit(id, (p) => ({ ...p, placed: p.placed.map((n) => (n.uid === placedUid ? { ...n, x, y } : n)) })),
@@ -83,12 +103,13 @@ export const useBench = create<BenchState>()(
     },
     {
       name: 'workshop-01-bench',
-      version: 2,
+      version: 3,
       // v2 made the bench narrower and moved the board 160px left: move parts with it
       migrate: (state, from) => {
         const s = state as { projects: Project[] }
         if (from < 2)
           s.projects = s.projects.map((p) => ({ ...p, placed: p.placed.map((n) => ({ ...n, x: Math.max(0, n.x - 160) })) }))
+        if (from < 3) s.projects = s.projects.map((p) => ({ ...p, log: p.log ?? [] }))
         return s as unknown as BenchState
       },
     },

@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import { Armory } from './components/armory/Armory'
 import { BootSequence } from './components/BootSequence'
 import { Workbench } from './components/bench/Workbench'
+import { MissionControl } from './components/mission/MissionControl'
 import { HudBar } from './components/HudBar'
 import { Hub } from './components/Hub'
 import { sfx } from './lib/sfx'
@@ -71,6 +72,8 @@ export default function App() {
             <Suspense fallback={<div className="empty" style={{ paddingTop: '30vh' }}>◌ MATERIALIZING HOLOGRAM…</div>}>
               <ProjectBay />
             </Suspense>
+          ) : zone === 'mission' ? (
+            <MissionControl />
           ) : (
             <Hub onNav={nav} />
           )}

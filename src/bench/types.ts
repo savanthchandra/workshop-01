@@ -19,6 +19,17 @@ export interface Wire {
   to: PinRef
 }
 
+export interface LogEntry {
+  id: string
+  date: string
+  /** project stage when the entry was written */
+  stage: Stage
+  text: string
+  photos: string[]
+  /** written automatically (stage changes) */
+  auto?: boolean
+}
+
 export interface Project {
   id: string
   name: string
@@ -28,6 +39,7 @@ export interface Project {
   wires: Wire[]
   code: string
   wokwiUrl: string
+  log?: LogEntry[]
   created: string
   updated: string
 }

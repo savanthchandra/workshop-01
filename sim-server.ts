@@ -3,9 +3,9 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
 
@@ -21,6 +21,8 @@ const LIBS: Record<string, string> = {
 
 const BUILD_ROOT = join(tmpdir(), 'workshop01-holosim')
 const MAX_BODY = 200_000
+const MAX_PHOTO_BODY = 12_000_000
+const PHOTO_ROOT = resolve('public/photos')
 
 function run(cmd: string, args: string[], timeout = 90_000): Promise<{ code: number; out: string }> {
   return new Promise((resolve) => {
@@ -31,13 +33,13 @@ function run(cmd: string, args: string[], timeout = 90_000): Promise<{ code: num
   })
 }
 
-function readBody(req: IncomingMessage): Promise<string> {
+function readBody(req: IncomingMessage, max = MAX_BODY): Promise<string> {
   return new Promise((resolve, reject) => {
     let size = 0
     const chunks: Buffer[] = []
     req.on('data', (c: Buffer) => {
       size += c.length
-      if (size > MAX_BODY) {
+      if (size > max) {
         reject(new Error('sketch too large'))
         req.destroy()
       } else chunks.push(c)
@@ -70,6 +72,48 @@ export function holoSim(): Plugin {
     async configureServer(server) {
       const which = await run('/usr/bin/which', ['arduino-cli'], 5000)
       cli = which.code === 0 ? which.out.trim() : null
+
+      // Mission Control photo logs: saved into public/photos/<project>/ so they live with the project (and Git)
+      server.middlewares.use('/api/photos/save', async (req, res) => {
+        if (req.method !== 'POST') return json(res, 405, { ok: false })
+        try {
+          const { project, dataUrl } = JSON.parse(await readBody(req, MAX_PHOTO_BODY)) as { project?: string; dataUrl?: string }
+          if (!project || !/^[a-z0-9-]{1,60}$/i.test(project)) return json(res, 400, { ok: false, error: 'bad project id' })
+          const m = dataUrl?.match(/^data:image\/(jpeg|png|webp);base64,(.+)$/)
+          if (!m) return json(res, 400, { ok: false, error: 'not an image' })
+          const ext = m[1] === 'jpeg' ? 'jpg' : m[1]
+          const name = `${new Date().toISOString().replace(/[:.]/g, '-')}-${Math.random().toString(36).slice(2, 6)}.${ext}`
+          const dir = join(PHOTO_ROOT, project)
+          await mkdir(dir, { recursive: true })
+          await writeFile(join(dir, name), Buffer.from(m[2], 'base64'))
+          return json(res, 200, { ok: true, url: `/photos/${project}/${name}` })
+        } catch (e) {
+          return json(res, 500, { ok: false, error: (e as Error).message })
+        }
+      })
+      // serve photos straight from disk so a just-saved photo shows instantly
+      // (Vite's public-folder list can lag a moment behind new files)
+      server.middlewares.use('/photos', async (req, res, next) => {
+        const file = resolve(PHOTO_ROOT + decodeURIComponent((req.url ?? '').split('?')[0]))
+        if (!file.startsWith(PHOTO_ROOT + sep) || !existsSync(file)) return next()
+        const ext = file.split('.').pop()
+        res.setHeader('Content-Type', ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg')
+        res.setHeader('Cache-Control', 'no-cache')
+        res.end(await readFile(file))
+      })
+      server.middlewares.use('/api/photos/delete', async (req, res) => {
+        if (req.method !== 'POST') return json(res, 405, { ok: false })
+        try {
+          const { url } = JSON.parse(await readBody(req)) as { url?: string }
+          if (!url?.startsWith('/photos/')) return json(res, 400, { ok: false })
+          const file = resolve('public' + url)
+          if (!file.startsWith(PHOTO_ROOT + sep)) return json(res, 400, { ok: false }) // never outside public/photos
+          await unlink(file).catch(() => {})
+          return json(res, 200, { ok: true })
+        } catch (e) {
+          return json(res, 500, { ok: false, error: (e as Error).message })
+        }
+      })
 
       server.middlewares.use('/api/sim/status', (_req, res) => json(res, 200, { ok: !!cli }))
 

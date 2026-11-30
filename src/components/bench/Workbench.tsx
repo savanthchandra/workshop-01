@@ -1,5 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useSim } from '../../sim/useSim'
 import { useBench } from '../../store/useBench'
+import { useLab } from '../../store/useLab'
 import { BenchCanvas } from './BenchCanvas'
 import { BenchPanel } from './BenchPanel'
 import { BenchRail } from './BenchRail'
@@ -10,6 +12,19 @@ export function Workbench() {
   const project = projects.find((p) => p.id === activeId) ?? projects[0]
   const [railOpen, setRailOpen] = useState(false)
   const [panelOpen, setPanelOpen] = useState(false)
+  const parts = useLab((s) => s.parts)
+  const partsById = useMemo(() => new Map(parts.map((p) => [p.id, p])), [parts])
+  const sim = useSim(project, partsById)
+  const [consoleOpen, setConsoleOpen] = useState(true)
+  const busy = sim.status === 'compiling'
+  const running = sim.status === 'running'
+  const stale = running && project && sim.runningCode !== project.code
+  const serialRef = useRef<HTMLPreElement>(null)
+  useEffect(() => {
+    const el = serialRef.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [sim.serial, sim.errors])
+  const showConsole = sim.status !== 'idle' || sim.serial
 
   return (
     <>
@@ -27,7 +42,16 @@ export function Workbench() {
                 {project ? `${project.placed.length} parts · ${project.wires.length} wires · click a pin, then another pin to wire · del removes` : 'Create a project to start'}
               </div>
             </div>
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {running ? (
+                <button className="btn danger run-btn" onClick={sim.stop}>
+                  ■ STOP
+                </button>
+              ) : (
+                <button className="btn solid run-btn" onClick={sim.run} disabled={busy || !project}>
+                  {busy ? '◌ COMPILING…' : '▶ RUN'}
+                </button>
+              )}
               <button className="btn mobile-only" onClick={() => setRailOpen((o) => !o)}>
                 ☰ PARTS
               </button>
@@ -38,11 +62,38 @@ export function Workbench() {
           </div>
           <div className="bench-canvas panel" onClick={() => railOpen && setRailOpen(false)}>
             {project ? (
-              <BenchCanvas project={project} />
+              <BenchCanvas project={project} sim={running ? sim : undefined} />
             ) : (
               <div className="empty">NO PROJECTS · PRESS + NEW PROJECT</div>
             )}
+            {running && <div className="sim-frame" aria-hidden="true" />}
           </div>
+          {showConsole && (
+            <div className={`sim-console ${consoleOpen ? '' : 'min'}`}>
+              <div className="sim-console-head">
+                <span className={`sim-status ${sim.status}`}>
+                  {sim.status === 'running' ? '● HOLO-SIM LIVE' : sim.status === 'compiling' ? '◌ COMPILING' : sim.status === 'error' ? '✕ COMPILE ERROR' : sim.status === 'offline' ? '✕ OFFLINE' : '○ STOPPED'}
+                </span>
+                {running && <span className="mono dim">{sim.speed.toFixed(2)}× real time</span>}
+                {stale && <span className="mono amber">CODE CHANGED · PRESS RUN TO RELOAD</span>}
+                <span style={{ flex: 1 }} />
+                {running && (
+                  <button className="icon-btn" onClick={sim.toggleMute}>
+                    {sim.muted ? '🔈 MUTED' : '🔊 SOUND'}
+                  </button>
+                )}
+                <button className="icon-btn" onClick={sim.clearSerial}>CLEAR</button>
+                <button className="icon-btn" onClick={() => setConsoleOpen((o) => !o)} aria-label="Toggle serial monitor">
+                  {consoleOpen ? '▾' : '▴'}
+                </button>
+              </div>
+              {consoleOpen && (
+                <pre ref={serialRef} className={sim.errors ? 'err' : ''}>
+                  {sim.errors || sim.serial || (running ? 'Serial Monitor · waiting for Serial.print…' : '')}
+                </pre>
+              )}
+            </div>
+          )}
         </section>
 
         {project && <BenchPanel project={project} open={panelOpen} onClose={() => setPanelOpen(false)} />}

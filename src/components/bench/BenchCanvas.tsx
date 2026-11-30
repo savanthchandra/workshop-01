@@ -21,6 +21,8 @@ import { toast } from '../../lib/toast'
 import { useBench } from '../../store/useBench'
 import { useLab } from '../../store/useLab'
 import { PartImage, imageFor } from '../PartImage'
+import type { SimApi } from '../../sim/useSim'
+import type { DeviceView } from '../../sim/devices'
 
 type Sel = { kind: 'wire' | 'node'; id: string } | null
 
@@ -29,7 +31,8 @@ const isTyping = () => {
   return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement
 }
 
-export function BenchCanvas({ project }: { project: Project }) {
+export function BenchCanvas({ project, sim }: { project: Project; sim?: SimApi }) {
+  const running = sim?.status === 'running'
   const parts = useLab((s) => s.parts)
   const partsById = useMemo(() => new Map(parts.map((p) => [p.id, p])), [parts])
   const { addWire, removeWire, removePlaced, movePart, addPart } = useBench.getState()
@@ -195,10 +198,13 @@ export function BenchCanvas({ project }: { project: Project }) {
         const d = wirePath(a, b)
         const c = WIRE_COLOR[wireKind(w.from, w.to)]
         const selected = sel?.kind === 'wire' && sel.id === w.id
+        const boardPin = w.from.node === 'board' ? w.from.pin : w.to.node === 'board' ? w.to.pin : null
+        const kind = wireKind(w.from, w.to)
+        const isLive = running && (kind !== 'signal' || (boardPin !== null && sim!.livePins.has(boardPin)))
         return (
           <g
             key={w.id}
-            className={`wire ${selected ? 'sel' : ''}`}
+            className={`wire ${selected ? 'sel' : ''} ${running ? (isLive ? 'live' : 'idle') : ''}`}
             onPointerDown={(e) => {
               e.stopPropagation()
               setPending(null)
@@ -285,6 +291,9 @@ export function BenchCanvas({ project }: { project: Project }) {
               <text className="node-name" x={w / 2} y={NODE_H / 2} textAnchor="middle">
                 Part removed from Armory
               </text>
+            )}
+            {running && sim!.views.get(pl.uid) && (
+              <SimOverlay view={sim!.views.get(pl.uid)!} w={w} uid={pl.uid} sim={sim!} />
             )}
             {selected && (
               <g
@@ -386,6 +395,98 @@ function Board({
       </text>
       <rect x={x + 56} y={y + 4} width={TOP_PINS.length * 28} height="24" rx="3" className="header" />
       <rect x={x + 106} y={y + h - 28} width={BOTTOM_PINS.length * 30} height="24" rx="3" className="header" />
+    </g>
+  )
+}
+
+function SimOverlay({ view, w, uid, sim }: { view: DeviceView; w: number; uid: string; sim: SimApi }) {
+  const sliders = view.sliders ?? []
+  const buttons = view.buttons ?? []
+  const ctrlH = sliders.length * 40 + (buttons.length ? 44 : 0)
+  const cx = w / 2
+  const cy = 68
+  return (
+    <g className="sim-ov">
+      {view.glow && view.glow.level > 0.02 && (
+        <circle cx={cx} cy={cy} r={26 + 26 * view.glow.level} fill={view.glow.color} opacity={0.2 + 0.65 * view.glow.level} className="sim-glow" />
+      )}
+      {!!view.tone && (
+        <g transform={`translate(${cx},${cy})`} className="sim-waves" style={{ color: '#ffb547' }}>
+          <circle r="30" />
+          <circle r="30" style={{ animationDelay: '.33s' }} />
+          <circle r="30" style={{ animationDelay: '.66s' }} />
+        </g>
+      )}
+      {!!view.tone && (
+        <text x={w - 10} y={42} textAnchor="end" className="sim-badge">
+          {view.tone >= 1000 ? `${(view.tone / 1000).toFixed(2)} kHz` : `${Math.round(view.tone)} Hz`}
+        </text>
+      )}
+      {view.text && !view.tone && (
+        <text x={w - 10} y={42} textAnchor="end" className="sim-badge">
+          {view.text}
+        </text>
+      )}
+      {view.angle !== undefined && (
+        <line
+          x1={cx}
+          y1={cy}
+          x2={cx + Math.cos(Math.PI - (view.angle * Math.PI) / 180) * 40}
+          y2={cy - Math.sin((view.angle * Math.PI) / 180) * 40}
+          className="sim-horn"
+        />
+      )}
+      {view.unsupported && (
+        <g>
+          <rect x="6" y="50" width={w - 12} height="30" rx="4" className="sim-unsup-bg" />
+          <text x={cx} y="69" textAnchor="middle" className="sim-unsup">
+            {view.unsupported}
+          </text>
+        </g>
+      )}
+      {ctrlH > 0 && (
+        <foreignObject x="0" y={NODE_H + 8} width={Math.max(w, 170)} height={ctrlH}>
+          <div className="sim-ctrl" onPointerDown={(e) => e.stopPropagation()}>
+            {sliders.map((s) => (
+              <label key={s.key} className="sim-slider">
+                <span>
+                  {s.label}
+                  <b>
+                    {s.value}
+                    {s.unit}
+                  </b>
+                </span>
+                <input
+                  type="range"
+                  min={s.min}
+                  max={s.max}
+                  step={s.step}
+                  defaultValue={s.value}
+                  onInput={(e) => sim.setSlider(uid, s.key, Number((e.target as HTMLInputElement).value))}
+                />
+              </label>
+            ))}
+            {buttons.map((b) => (
+              <button
+                key={b.key}
+                className={`sim-press ${b.pressed ? 'down' : ''}`}
+                onPointerDown={(e) => {
+                  try {
+                    e.currentTarget.setPointerCapture(e.pointerId) // stay "held" if the finger slides off
+                  } catch {
+                    /* pointer already released */
+                  }
+                  sim.setButton(uid, b.key, true)
+                }}
+                onPointerUp={() => sim.setButton(uid, b.key, false)}
+                onPointerCancel={() => sim.setButton(uid, b.key, false)}
+              >
+                {b.pressed ? '● ' : '○ '}HOLD TO {b.label}
+              </button>
+            ))}
+          </div>
+        </foreignObject>
+      )}
     </g>
   )
 }

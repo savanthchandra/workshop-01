@@ -110,7 +110,7 @@ export function BenchPanel({ project, open, onClose }: { project: Project; open:
           {'</>'} CODE
         </button>
         <button role="tab" aria-selected={tab === 'wokwi'} className={tab === 'wokwi' ? 'on' : ''} onClick={() => setTab('wokwi')}>
-          ▶ SIMULATE
+          WOKWI
         </button>
       </div>
 

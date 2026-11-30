@@ -517,3 +517,40 @@ button { cursor: pointer; background: none; border: none; }
   .bench-canvas { min-height: 62vh; }
   .bench-panel { height: 85vh; }
 }
+
+/* ============ Holo-Sim ============ */
+.bench-canvas { position: relative; }
+.run-btn { min-width: 120px; }
+.btn:disabled { opacity: .6; cursor: progress; animation: none; }
+.sim-frame { position: absolute; inset: 0; pointer-events: none; border: 1px solid var(--green); border-radius: 10px; box-shadow: inset 0 0 40px rgba(61, 255, 168, .12); animation: simFrame 2.4s ease-in-out infinite; }
+@keyframes simFrame { 50% { box-shadow: inset 0 0 70px rgba(61, 255, 168, .2); } }
+.wire.idle .wire-core { opacity: .35; }
+.wire.idle .wire-flow { opacity: 0; }
+.wire.live .wire-core { opacity: 1; stroke-width: 4; }
+.wire.live .wire-flow { animation-duration: .5s; opacity: 1; }
+.sim-glow { mix-blend-mode: screen; filter: blur(10px); pointer-events: none; transition: opacity .05s; }
+.sim-waves circle { fill: none; stroke: currentColor; stroke-width: 2; opacity: 0; transform-box: fill-box; transform-origin: center; animation: wave 1s ease-out infinite; pointer-events: none; }
+@keyframes wave { 0% { opacity: .9; transform: scale(.6); } 100% { opacity: 0; transform: scale(2.1); } }
+.sim-badge { font-family: var(--f-mono); font-size: 12px; fill: var(--amber); pointer-events: none; }
+.sim-horn { stroke: var(--amber); stroke-width: 5; stroke-linecap: round; pointer-events: none; transition: all .1s; }
+.sim-unsup-bg { fill: rgba(2, 6, 12, .85); stroke: rgba(255, 181, 71, .4); pointer-events: none; }
+.sim-unsup { font-family: var(--f-mono); font-size: 9px; letter-spacing: .08em; fill: var(--amber); pointer-events: none; }
+.sim-ctrl { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border-radius: 8px; border: 1px solid rgba(61, 255, 168, .45); background: rgba(2, 12, 16, .92); font-family: var(--f-mono); font-size: 11px; color: var(--text); }
+.sim-slider { display: flex; flex-direction: column; gap: 2px; }
+.sim-slider span { display: flex; justify-content: space-between; letter-spacing: .12em; color: var(--dim); }
+.sim-slider b { color: var(--green); font-weight: 500; }
+.sim-slider input { width: 100%; accent-color: var(--green); }
+.sim-press { height: 34px; border-radius: 6px; border: 1px solid var(--amber); color: var(--amber); font-family: var(--f-display); font-size: 10px; letter-spacing: .12em; touch-action: none; }
+.sim-press.down { background: var(--amber); color: #1a0e00; box-shadow: 0 0 18px rgba(255, 181, 71, .6); }
+.sim-console { flex: none; margin-top: 10px; height: 170px; border-radius: 8px; border: 1px solid var(--line-hi); background: rgba(1, 6, 11, .94); backdrop-filter: blur(6px); display: flex; flex-direction: column; }
+.sim-console.min { height: auto; }
+.sim-console-head { display: flex; align-items: center; gap: 12px; padding: 6px 10px; border-bottom: 1px solid var(--line); font-size: 11px; flex-wrap: wrap; }
+.sim-console.min .sim-console-head { border-bottom: none; }
+.sim-console pre { flex: 1; min-height: 0; overflow: auto; padding: 8px 12px; font-family: var(--f-mono); font-size: 12px; line-height: 1.5; color: #9fe8c4; white-space: pre-wrap; }
+.sim-console pre.err { color: var(--red); }
+.sim-status { font-family: var(--f-display); font-size: 11px; letter-spacing: .14em; }
+.sim-status.running { color: var(--green); animation: pulse2 1.6s ease-in-out infinite; }
+.sim-status.compiling { color: var(--cyan); }
+.sim-status.error, .sim-status.offline { color: var(--red); }
+.sim-status.idle { color: var(--dim); }
+@keyframes pulse2 { 50% { opacity: .55; } }

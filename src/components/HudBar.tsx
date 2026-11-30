@@ -12,7 +12,19 @@ function useClock() {
   return now
 }
 
-export function HudBar({ zone, onNav, onReplay, onCredits }: { zone: ZoneId; onNav: (z: ZoneId) => void; onReplay: () => void; onCredits: () => void }) {
+export function HudBar({
+  zone,
+  onNav,
+  onReplay,
+  onCredits,
+  onShortcuts,
+}: {
+  zone: ZoneId
+  onNav: (z: ZoneId) => void
+  onReplay: () => void
+  onCredits: () => void
+  onShortcuts: () => void
+}) {
   const now = useClock()
   const soundOn = useLab((s) => s.soundOn)
   const toggleSound = useLab((s) => s.toggleSound)
@@ -61,6 +73,9 @@ export function HudBar({ zone, onNav, onReplay, onCredits }: { zone: ZoneId; onN
         <span className="clock">
           {date} · <span className="c">{time}</span>
         </span>
+        <button className="icon-btn" onClick={onShortcuts} title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">
+          ?
+        </button>
         <button className="icon-btn" onClick={onCredits} title="Credits & licences" aria-label="Credits and licences">
           ⓘ
         </button>

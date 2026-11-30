@@ -5,6 +5,7 @@ import { Workbench } from './components/bench/Workbench'
 import { MissionControl } from './components/mission/MissionControl'
 import { HudBar } from './components/HudBar'
 import { Credits } from './components/Credits'
+import { ShortcutsModal } from './components/ShortcutsModal'
 import { Hub } from './components/Hub'
 import { sfx } from './lib/sfx'
 import { toast, useToast } from './lib/toast'
@@ -25,6 +26,7 @@ export default function App() {
   const [booting, setBooting] = useState(!bootSeen)
   const [zone, setZone] = useState<ZoneId>(readHash)
   const [credits, setCredits] = useState(false)
+  const [shortcuts, setShortcuts] = useState(false)
   const t = useToast()
 
   const nav = useCallback((z: ZoneId) => {
@@ -52,6 +54,17 @@ export default function App() {
     }
     window.addEventListener('pointermove', move)
     return () => window.removeEventListener('pointermove', move)
+  }, [])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== '?' || e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return
+      e.preventDefault()
+      setShortcuts((s) => !s)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
   }, [])
 
   const doneBooting = useCallback(() => {
@@ -82,8 +95,9 @@ export default function App() {
         </main>
         <div className="crt" />
       </div>
-      <HudBar zone={zone} onNav={nav} onReplay={() => setBooting(true)} onCredits={() => setCredits(true)} />
+      <HudBar zone={zone} onNav={nav} onReplay={() => setBooting(true)} onCredits={() => setCredits(true)} onShortcuts={() => setShortcuts(true)} />
       {credits && <Credits onClose={() => setCredits(false)} />}
+      {shortcuts && <ShortcutsModal onClose={() => setShortcuts(false)} />}
       {t.msg && (
         <div key={t.key} className="toast" role="status">
           {t.msg}

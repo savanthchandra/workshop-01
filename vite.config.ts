@@ -10,4 +10,17 @@ export default defineConfig(({ command, isPreview }) => ({
   // pre-bundle the 3D libraries up front so the dev server never mixes two copies of React
   optimizeDeps: { include: ['three', '@react-three/fiber', '@react-three/drei'] },
   resolve: { dedupe: ['react', 'react-dom', 'three'] },
+  build: {
+    chunkSizeWarningLimit: 700,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/three/')) return 'three-core'
+          if (id.includes('node_modules/@react-three/') || id.includes('node_modules/three-stdlib/')) return 'three-r3f'
+          if (id.includes('node_modules/gsap/')) return 'gsap'
+          if (id.includes('node_modules/avr8js/')) return 'avr8js'
+        },
+      },
+    },
+  },
 }))

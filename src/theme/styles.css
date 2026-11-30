@@ -775,3 +775,20 @@ button { cursor: pointer; background: none; border: none; }
 .mav-line.attitude b { color: #9fe8ff; }
 .mav-line.warn { color: var(--amber); }
 .mav-line.warn b { color: var(--red); }
+
+.compile-progress { display: inline-flex; align-items: center; gap: 8px; font-size: 11px; color: var(--cyan); }
+.compile-progress .bar, .mem-use .bar { display: inline-block; width: 90px; height: 5px; border-radius: 3px; background: #0d2a3d; overflow: hidden; }
+.compile-progress .bar > span { display: block; height: 100%; background: var(--cyan); box-shadow: 0 0 8px var(--cyan); transition: width .2s; }
+.mem-use { display: inline-flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text); }
+.mem-use .bar > span { display: block; height: 100%; background: var(--green); }
+.mem-use.warn .bar > span { background: var(--amber); }
+.mem-use.warn { color: var(--amber); }
+
+.credits { width: min(760px, 100%); }
+.credits h2 { margin-bottom: 6px; }
+.credit-list { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; }
+.credit { display: grid; grid-template-columns: 220px 1fr auto; gap: 12px; align-items: baseline; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.credit a, .credits a { color: var(--cyan); text-decoration: none; }
+.credit a:hover, .credits a:hover { text-decoration: underline; }
+.credit-what { color: var(--text); line-height: 1.3; }
+.credit-lic { font-size: 10px; color: var(--amber); text-align: right; max-width: 200px; }

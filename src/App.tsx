@@ -4,6 +4,7 @@ import { BootSequence } from './components/BootSequence'
 import { Workbench } from './components/bench/Workbench'
 import { MissionControl } from './components/mission/MissionControl'
 import { HudBar } from './components/HudBar'
+import { Credits } from './components/Credits'
 import { Hub } from './components/Hub'
 import { sfx } from './lib/sfx'
 import { toast, useToast } from './lib/toast'
@@ -23,6 +24,7 @@ export default function App() {
   const setBootSeen = useLab((s) => s.setBootSeen)
   const [booting, setBooting] = useState(!bootSeen)
   const [zone, setZone] = useState<ZoneId>(readHash)
+  const [credits, setCredits] = useState(false)
   const t = useToast()
 
   const nav = useCallback((z: ZoneId) => {
@@ -80,7 +82,8 @@ export default function App() {
         </main>
         <div className="crt" />
       </div>
-      <HudBar zone={zone} onNav={nav} onReplay={() => setBooting(true)} />
+      <HudBar zone={zone} onNav={nav} onReplay={() => setBooting(true)} onCredits={() => setCredits(true)} />
+      {credits && <Credits onClose={() => setCredits(false)} />}
       {t.msg && (
         <div key={t.key} className="toast" role="status">
           {t.msg}

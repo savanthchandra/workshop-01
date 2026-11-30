@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Project } from '../bench/types'
 import type { Part } from '../types'
 import { FREQ, Uno } from './avr'
+import { compileInBrowser, prewarmCompiler } from './browserCompiler'
 import { buildDevices, type DeviceView, type SimDevice } from './devices'
 
 export type SimStatus = 'idle' | 'compiling' | 'running' | 'error' | 'offline'
@@ -15,6 +16,11 @@ export interface SimApi {
   views: Map<string, DeviceView>
   livePins: Set<string>
   muted: boolean
+  /** progress text while compiling (e.g. "Loading compiler … 42 %") */
+  compileMsg: string
+  /** where it compiled and how much of the Uno's memory it uses */
+  buildInfo: { where: 'mac' | 'browser'; flash: number | null; max: number } | null
+  prewarm: () => void
   run: () => void
   stop: () => void
   clearSerial: () => void
@@ -26,6 +32,17 @@ export interface SimApi {
 }
 
 const MAX_SERIAL = 20_000
+const UNO_FLASH = 32256
+
+/** Program size from the .hex itself (data records), for when the compiler didn't report it. */
+const hexBytes = (hex: string) =>
+  hex.split('\n').reduce((n, l) => (l.startsWith(':') && l.substr(7, 2) === '00' ? n + parseInt(l.substr(1, 2), 16) : n), 0)
+
+/** "Sketch uses 3550 bytes" from arduino-cli's output */
+const flashFrom = (out: string) => {
+  const m = out.match(/Sketch uses (\d+) bytes/)
+  return m ? Number(m[1]) : null
+}
 
 export function useSim(project: Project | undefined, partsById: Map<string, Part>): SimApi {
   const [status, setStatus] = useState<SimStatus>('idle')
@@ -36,6 +53,8 @@ export function useSim(project: Project | undefined, partsById: Map<string, Part
   const mutedRef = useRef(false)
   mutedRef.current = muted
   const [runningCode, setRunningCode] = useState<string | null>(null)
+  const [compileMsg, setCompileMsg] = useState('')
+  const [buildInfo, setBuildInfo] = useState<SimApi['buildInfo']>(null)
   const [, setFrame] = useState(0)
 
   const live = useRef<{
@@ -72,29 +91,49 @@ export function useSim(project: Project | undefined, partsById: Map<string, Part
     }
     setStatus('compiling')
     setErrors('')
-    let res: { ok: boolean; hex?: string; output?: string; error?: string }
-    try {
-      const r = await fetch('/api/sim/compile', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: project.code }),
-      })
-      if (r.status === 404 || r.status === 405 || !r.headers.get('content-type')?.includes('application/json')) {
-        throw new Error('offline')
+    setCompileMsg('Compiling …')
+    let res: { ok: boolean; hex?: string; output?: string; error?: string; flash?: number }
+    let where: 'mac' | 'browser' = 'browser'
+
+    // 1) Local lab: the official compiler on this Mac (arduino-cli via the dev server)
+    let serverRes: typeof res | null = null
+    if (import.meta.env.DEV) {
+      try {
+        const r = await fetch('/api/sim/compile', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: project.code }),
+        })
+        // 503 = arduino-cli missing; anything that isn't JSON = no dev server → use the browser compiler
+        if (r.ok && r.headers.get('content-type')?.includes('application/json')) serverRes = await r.json()
+      } catch {
+        serverRes = null
       }
-      res = await r.json()
-    } catch {
-      void audio?.close()
-      setStatus('offline')
-      setErrors('Holo-Sim compiles locally via arduino-cli (npm run dev), so it is unavailable on static hosting.\nOnline: switch to the WOKWI tab in the right panel to simulate this project in your browser.')
-      return
     }
+
+    if (serverRes) {
+      where = 'mac'
+      res = { ...serverRes, flash: flashFrom(serverRes.output ?? '') ?? undefined }
+    } else {
+      // 2) Live site (or no arduino-cli): compile right here in the browser
+      const b = await compileInBrowser(project.code, (t) => setCompileMsg(t))
+      res = { ok: b.ok, hex: b.hex, output: b.log, flash: b.flash }
+      if (!b.ok && /could not be loaded|crashed|Compiler error/i.test(b.log)) {
+        void audio?.close()
+        setStatus('offline')
+        setCompileMsg('')
+        setErrors(`${b.log}\nThe in-browser compiler couldn't start. Check your connection and press RUN again, or use the WOKWI tab.`)
+        return
+      }
+    }
+    setCompileMsg('')
     if (!res.ok || !res.hex) {
       void audio?.close()
       setStatus('error')
       setErrors(res.output || res.error || 'Compile failed')
       return
     }
+    setBuildInfo({ where, flash: res.flash ?? hexBytes(res.hex), max: UNO_FLASH })
 
     const uno = new Uno(res.hex)
     const devices = buildDevices(project, partsById, uno)
@@ -180,6 +219,11 @@ export function useSim(project: Project | undefined, partsById: Map<string, Part
     views,
     livePins,
     muted,
+    compileMsg,
+    buildInfo,
+    prewarm: () => {
+      if (!import.meta.env.DEV) void prewarmCompiler()
+    },
     run: () => void run(),
     stop,
     clearSerial: () => setSerial(''),

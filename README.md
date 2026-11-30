@@ -1,6 +1,6 @@
 # Workshop 01
 
-**Live:** https://savanthchandra.github.io/workshop-01/ (starter data; Holo-Sim and photo uploads work in the local version)
+**Live:** https://savanthchandra.github.io/workshop-01/ (starter data; Holo-Sim runs online with an in-browser compiler; photo uploads need the local version)
 
 Personal holographic garage-lab for prototyping electronics projects on the laptop before building them.
 
@@ -23,6 +23,10 @@ npm run build    # production build in dist/
 ## Data
 - Seed list: `src/data/parts.ts`. 45-in-1 entries are a typical kit list marked `verify: true` (the "?" on cards): check them against your real box.
 - Your edits save in the browser (localStorage keys `workshop-01` for parts, `workshop-01-bench` for projects). Use **Export** in the Armory and the Workbench to back them up as JSON, and **Import** to restore.
+
+## Holo-Sim compilers
+- **Live site:** code compiles **in the browser** with [nano-dock-compiler](https://github.com/P3n3I0p3/nano-dock-compiler) (clang/lld as WebAssembly, ~27.6 MB, downloaded once on first ▶ RUN). Files in `public/compiler/`, adapted for the Uno with English messages; licences alongside. Programs come out 30–90% larger than avr-gcc's.
+- **Local lab:** the official compiler on this Mac (arduino-cli) via the dev server; falls back to the browser compiler if arduino-cli is missing.
 
 ## Holo-Sim setup (once)
 ```bash

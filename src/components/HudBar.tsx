@@ -12,7 +12,7 @@ function useClock() {
   return now
 }
 
-export function HudBar({ zone, onNav, onReplay }: { zone: ZoneId; onNav: (z: ZoneId) => void; onReplay: () => void }) {
+export function HudBar({ zone, onNav, onReplay, onCredits }: { zone: ZoneId; onNav: (z: ZoneId) => void; onReplay: () => void; onCredits: () => void }) {
   const now = useClock()
   const soundOn = useLab((s) => s.soundOn)
   const toggleSound = useLab((s) => s.toggleSound)
@@ -61,6 +61,9 @@ export function HudBar({ zone, onNav, onReplay }: { zone: ZoneId; onNav: (z: Zon
         <span className="clock">
           {date} · <span className="c">{time}</span>
         </span>
+        <button className="icon-btn" onClick={onCredits} title="Credits & licences" aria-label="Credits and licences">
+          ⓘ
+        </button>
         <button className="icon-btn" onClick={onReplay} title="Replay boot intro">
           ⟲ INTRO
         </button>

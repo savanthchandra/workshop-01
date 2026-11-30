@@ -45,12 +45,14 @@ export function useSim(project: Project | undefined, partsById: Map<string, Part
     audio: AudioContext | null
     serialBuf: string
     projectId: string
+    cleanup?: () => void
   } | null>(null)
 
   const stop = useCallback(() => {
     const l = live.current
     if (!l) return
     cancelAnimationFrame(l.raf)
+    l.cleanup?.()
     l.devices.forEach((d) => d.dispose?.())
     void l.audio?.close()
     live.current = null
@@ -94,7 +96,14 @@ export function useSim(project: Project | undefined, partsById: Map<string, Part
 
     const uno = new Uno(res.hex)
     const devices = buildDevices(project, partsById, uno)
-    const state = { uno, devices, raf: 0, audio, serialBuf: '', projectId: project.id }
+    const state: { uno: Uno; devices: SimDevice[]; raf: number; audio: AudioContext | null; serialBuf: string; projectId: string; cleanup?: () => void } = {
+      uno,
+      devices,
+      raf: 0,
+      audio,
+      serialBuf: '',
+      projectId: project.id,
+    }
     uno.usart.onByteTransmit = (b) => {
       state.serialBuf += String.fromCharCode(b)
     }
@@ -102,6 +111,15 @@ export function useSim(project: Project | undefined, partsById: Map<string, Part
     setSerial('')
     setRunningCode(project.code)
     setStatus('running')
+
+    // if the page is hidden the frame loop pauses; pause sound too so no tone gets stuck on
+    const onVis = () => {
+      if (!state.audio) return
+      if (document.hidden) void state.audio.suspend()
+      else void state.audio.resume()
+    }
+    document.addEventListener('visibilitychange', onVis)
+    state.cleanup = () => document.removeEventListener('visibilitychange', onVis)
 
     let last = performance.now()
     let simAcc = 0

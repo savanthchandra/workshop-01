@@ -190,7 +190,8 @@ class Servo implements SimDevice {
 // ---------------------------------------------------------------- inputs
 
 class Ultrasonic implements SimDevice {
-  private cm = 100
+  // start far away (beyond typical alarm ranges) so sketches begin quiet
+  private cm = 200
   private pings = 0
   private shown = 0
   constructor(

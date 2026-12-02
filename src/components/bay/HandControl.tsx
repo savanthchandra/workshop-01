@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react'
-import { DEFAULT_CALIB, GestureEngine, median, openness, type Gesture, type Pt } from '../../lib/handGestures'
+import { DEFAULT_CALIB, GestureEngine, median, openness, type Gesture, type Pt, type Pt3 } from '../../lib/handGestures'
 import { loadHandTracker } from '../../lib/handTracker'
 import { sfx } from '../../lib/sfx'
 
@@ -57,6 +57,8 @@ export function HandControl({ explode, onExplode, cam, allowSwipe, onSwipe, onAc
   const [noHand, setNoHand] = useState(false)
   const [readout, setReadout] = useState('')
   const [paused, setPaused] = useState(false)
+  const [thumbHold, setThumbHold] = useState<number | null>(null)
+  const holdRef = useRef<number | null>(null)
 
   const video = useRef<HTMLVideoElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -133,6 +135,8 @@ export function HandControl({ explode, onExplode, cam, allowSwipe, onSwipe, onAc
       const aspect = (v.videoWidth || 4) / (v.videoHeight || 3)
       // mirror so moving your hand right moves it right on screen; scale x for true proportions
       const hands: Pt[][] = (res.landmarks ?? []).map((h) => h.map((p) => ({ x: (1 - p.x) * aspect, y: p.y })))
+      // 3D points in metres: hand shape (like 👍) reads the same however the hand faces the camera
+      const world: Pt3[][] = (res.worldLandmarks ?? []).map((h) => h.map((p) => ({ x: p.x, y: p.y, z: p.z })))
 
       // ---- draw the skeleton
       const ctx = cv.getContext('2d')!
@@ -184,7 +188,12 @@ export function HandControl({ explode, onExplode, cam, allowSwipe, onSwipe, onAc
       if (ph !== 'running') return
 
       // ---- gestures → Project Bay
-      const out = engine.current.update(hands, now, live.current.allowSwipe)
+      const out = engine.current.update(hands, now, live.current.allowSwipe, world.length === hands.length ? world : undefined)
+      const hold = out.thumbHold ?? null
+      if (hold !== holdRef.current) {
+        holdRef.current = hold
+        setThumbHold(hold)
+      }
       if (out.toggled) {
         setPaused(out.toggled === 'pause')
         if (out.toggled === 'pause') sfx.click()
@@ -283,6 +292,12 @@ export function HandControl({ explode, onExplode, cam, allowSwipe, onSwipe, onAc
               {noHand ? 'Can’t see your hand · hold it up, palm to the camera' : `Step ${phase === 'calib-open' ? 1 : 2} of 2 · sets your range`}
             </span>
             <button className="hand-skip" onClick={skipCalib}>skip</button>
+          </div>
+        )}
+        {phase === 'running' && thumbHold !== null && (
+          <div className="thumb-hold">
+            <span className="mono">👍 {thumbHold >= 1 ? (paused ? 'PAUSED' : 'RESUMED') : paused ? 'HOLD TO RESUME' : 'HOLD TO PAUSE'}</span>
+            <i style={{ width: `${Math.round(thumbHold * 100)}%` }} />
           </div>
         )}
         {phase === 'running' && (

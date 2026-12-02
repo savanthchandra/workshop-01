@@ -12,6 +12,13 @@ export interface Pt {
   y: number
 }
 
+/** MediaPipe's 3D "world" hand points, in metres (x right, y down, z towards the camera). Same 21 numbers. */
+export interface Pt3 {
+  x: number
+  y: number
+  z: number
+}
+
 /** Your personal range, from calibration: how "open" your open hand and your fist measure. */
 export interface Calib {
   open: number
@@ -35,6 +42,8 @@ export interface GestureOut {
   paused: boolean
   /** set on the frame the pause turns on or off */
   toggled?: 'pause' | 'resume'
+  /** how far through holding the 👍 (0..1), while one is held */
+  thumbHold?: number
 }
 
 // MediaPipe hand point numbers
@@ -58,12 +67,46 @@ const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y)
 const palmSize = (h: Pt[]) => dist(h[WRIST], h[MIDDLE_KNUCKLE]) || 1e-6
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 
-const THUMB_HOLD_MS = 450 // hold the thumbs up this long to pause / resume
+const THUMB_HOLD_MS = 400 // hold the thumbs up this long to pause / resume
 const THUMB_LOOKBACK_MS = 500 // undo whatever the hand did while forming the thumbs up
+const THUMB_GAP_MS = 220 // a missed frame or two doesn't cancel the hold
+
+const sub3 = (a: Pt3, b: Pt3) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z })
+const len3 = (v: Pt3) => Math.hypot(v.x, v.y, v.z) || 1e-9
+/** How much a finger bends at joint b (0° = straight). */
+function bend(a: Pt3, b: Pt3, c: Pt3): number {
+  const u = sub3(b, a)
+  const v = sub3(c, b)
+  const cos = (u.x * v.x + u.y * v.y + u.z * v.z) / (len3(u) * len3(v))
+  return (Math.acos(clamp(cos, -1, 1)) * 180) / Math.PI
+}
+
+// finger joints: knuckle, middle joint, top joint, tip
+const FINGERS = [
+  [5, 6, 7, 8],
+  [9, 10, 11, 12],
+  [13, 14, 15, 16],
+  [17, 18, 19, 20],
+]
 
 /**
- * 👍: the four fingers curled in, the thumb stretched out and pointing up
- * (its tip is the highest point of the hand).
+ * 👍 from the 3D points, so it works however the hand faces the camera:
+ * at least 3 of the 4 fingers curled, the thumb fairly straight and pointing up.
+ */
+export function isThumbsUp3D(w: Pt3[]): boolean {
+  const curled = FINGERS.filter(([a, b, c, d]) => bend(w[0], w[a], w[b]) + bend(w[a], w[b], w[c]) + bend(w[b], w[c], w[d]) > 110).length
+  if (curled < 3) return false
+  const thumbStraight = bend(w[2], w[3], w[4]) < 32 // a tucked thumb bends more than this
+  const dir = sub3(w[4], w[2])
+  const up = -dir.y / len3(dir) // 1 = straight up
+  const thumbAbove = w[4].y < w[2].y - 0.025 // thumb rises at least 2.5 cm from its base
+  const thumbOut = len3(sub3(w[4], w[6])) > 0.035 // tip clear of the curled index finger (≥3.5 cm)
+  return thumbStraight && up > 0.55 && thumbAbove && thumbOut
+}
+
+/**
+ * 👍 from the flat camera picture (used only when the 3D points are missing):
+ * the four fingers curled in, the thumb stretched out and pointing up.
  */
 export function isThumbsUp(h: Pt[]): boolean {
   const p = palmSize(h)
@@ -148,6 +191,7 @@ export class GestureEngine {
   private swipeCooldownUntil = 0
   private paused = false
   private thumbSince: number | null = null
+  private thumbLastSeen = 0
   private thumbDone = false // already toggled during this thumbs up
   private thumbRestore: { explode: number; twist: number } | null = null
   private lastTwist = 0
@@ -172,8 +216,14 @@ export class GestureEngine {
   }
 
   /** Thumbs up handling. Returns an output while it is in charge of the frame, otherwise null. */
-  private thumb(h: Pt[], t: number): GestureOut | null {
-    if (!isThumbsUp(h)) {
+  private thumb(h: Pt[], t: number, w?: Pt3[]): GestureOut | null {
+    const seen = w ? isThumbsUp3D(w) : isThumbsUp(h)
+    if (seen) this.thumbLastSeen = t
+    else if (this.thumbSince !== null && t - this.thumbLastSeen < THUMB_GAP_MS) {
+      // missed for a frame or two: keep holding, keep the model still
+      return { gesture: 'thumb', paused: this.paused, thumbHold: this.thumbDone ? 1 : Math.min(1, (t - this.thumbSince) / THUMB_HOLD_MS) }
+    }
+    if (!seen) {
       this.thumbSince = null
       this.thumbDone = false
       return null
@@ -188,7 +238,7 @@ export class GestureEngine {
         this.twistF.reset(r.twist)
         this.explode = r.explode
         this.lastTwist = r.twist
-        return { gesture: 'thumb', paused: false, explode: r.explode, twist: r.twist }
+        return { gesture: 'thumb', paused: false, explode: r.explode, twist: r.twist, thumbHold: 0 }
       }
     }
     if (!this.thumbDone && t - this.thumbSince >= THUMB_HOLD_MS) {
@@ -200,10 +250,10 @@ export class GestureEngine {
       this.twistF.reset(r.twist)
       this.explode = r.explode
       this.lastTwist = r.twist
-      return { gesture: 'thumb', paused: this.paused, toggled: this.paused ? 'pause' : 'resume', explode: r.explode, twist: r.twist }
+      return { gesture: 'thumb', paused: this.paused, toggled: this.paused ? 'pause' : 'resume', explode: r.explode, twist: r.twist, thumbHold: 1 }
     }
     // while the thumbs up is held, nothing moves
-    return { gesture: 'thumb', paused: this.paused }
+    return { gesture: 'thumb', paused: this.paused, thumbHold: this.thumbDone ? 1 : Math.min(1, (t - this.thumbSince) / THUMB_HOLD_MS) }
   }
 
   /** Map raw openness to 0..1 using the calibration: ≥80% open = 1, ≤20% = 0. */
@@ -213,10 +263,11 @@ export class GestureEngine {
     return clamp((k - LOW) / (HIGH - LOW), 0, 1)
   }
 
-  update(hands: Pt[][], t: number, allowSwipe: boolean): GestureOut {
+  update(hands: Pt[][], t: number, allowSwipe: boolean, world?: Pt3[][]): GestureOut {
     if (hands.length === 0) {
       this.lastZoomDist = null
       this.swipeTrail = []
+      if (this.thumbSince !== null && t - this.thumbLastSeen < THUMB_GAP_MS) return { gesture: 'thumb', paused: this.paused }
       this.thumbSince = null
       this.thumbDone = false
       return { gesture: 'none', paused: this.paused }
@@ -224,7 +275,7 @@ export class GestureEngine {
 
     // ---- 👍 pause / resume (one hand)
     if (hands.length === 1) {
-      const out = this.thumb(hands[0], t)
+      const out = this.thumb(hands[0], t, world?.[0])
       if (out) return out
     }
     if (this.paused) {

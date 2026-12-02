@@ -816,7 +816,6 @@ button { cursor: pointer; background: none; border: none; }
 .hand-skip { margin-top: 4px; font-size: 11px; color: var(--dim); text-decoration: underline; }
 .hand-gesture { position: absolute; left: 6px; right: 6px; bottom: 6px; text-align: center; font-size: 10px; letter-spacing: .08em; padding: 4px 6px; border-radius: 5px; background: rgba(2, 10, 18, .8); color: var(--cyan); }
 .hand-gesture.none { color: var(--dim); }
-.hand-gesture.pinch { color: var(--amber); }
 .hand-gesture.zoom, .hand-gesture.swipe { color: var(--green); }
 .hand-flash { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); font-size: 11px; padding: 4px 8px; border-radius: 5px; background: rgba(2, 10, 18, .9); color: var(--green); border: 1px solid rgba(61, 255, 168, .5); width: max-content; max-width: 92%; text-align: center; }
 .hand-help { display: flex; flex-wrap: wrap; gap: 4px 8px; font-size: 10px; color: var(--dim); padding: 6px 8px; border-radius: 6px; background: rgba(2, 10, 18, .8); border: 1px solid var(--line); }

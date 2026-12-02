@@ -3,11 +3,15 @@ import { DEFAULT_CALIB, GestureEngine, median, openness, type Gesture, type Pt }
 import { loadHandTracker } from '../../lib/handTracker'
 import { sfx } from '../../lib/sfx'
 
-/** Camera moves waiting to be applied inside the 3D scene (see HandCamera in BayScene). */
+/** Hand → camera link, read every frame inside the 3D scene (see HandCamera in BayScene). */
 export interface HandCam {
+  /** hand control is steering the angle */
+  active: boolean
+  /** model angle from the starting position (radians) */
   yaw: number
-  pitch: number
-  /** log of the zoom factor, so moves add up */
+  /** take the current view as the starting position (0°) */
+  resetBase: boolean
+  /** zoom waiting to be applied (log of the factor, so moves add up) */
   zoomLog: number
 }
 
@@ -37,8 +41,7 @@ const SAMPLE_MS = 1400 // then we measure
 
 const GESTURE_LABEL: Record<Gesture, string> = {
   none: 'SHOW YOUR HAND',
-  open: '✋ OPEN / CLOSE · EXPLODE',
-  pinch: '🤏 PINCH · ROTATE',
+  hand: '✋',
   zoom: '🙌 TWO HANDS · ZOOM',
   swipe: '↔ SWIPE · STEP',
 }
@@ -50,6 +53,7 @@ export function HandControl({ explode, onExplode, cam, allowSwipe, onSwipe, onAc
   const [countdown, setCountdown] = useState(0)
   const [flash, setFlash] = useState<string | null>(null)
   const [noHand, setNoHand] = useState(false)
+  const [readout, setReadout] = useState('')
 
   const video = useRef<HTMLVideoElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -80,6 +84,7 @@ export function HandControl({ explode, onExplode, cam, allowSwipe, onSwipe, onAc
     stream.current = null
     if (video.current) video.current.srcObject = null
     phaseRef.current = 'off'
+    cam.current.active = false
     setPhaseState('off')
     setGesture('none')
     gestureRef.current = 'none'
@@ -98,6 +103,10 @@ export function HandControl({ explode, onExplode, cam, allowSwipe, onSwipe, onAc
       setTimeout(() => setFlash(null), 3500)
     }
     engine.current.setExplode(live.current.explode)
+    // whatever view is on screen now is the starting position: fingers up = this angle
+    cam.current.yaw = 0
+    cam.current.resetBase = true
+    cam.current.active = true
     sfx.confirm()
     setPhase('running')
   }
@@ -126,9 +135,8 @@ export function HandControl({ explode, onExplode, cam, allowSwipe, onSwipe, onAc
       const W = (cv.width = cv.clientWidth * devicePixelRatio)
       const H = (cv.height = cv.clientHeight * devicePixelRatio)
       ctx.clearRect(0, 0, W, H)
-      const pinch = gestureRef.current === 'pinch'
       for (const h of hands) {
-        ctx.strokeStyle = pinch ? '#ffb347' : '#3fe0ff'
+        ctx.strokeStyle = gestureRef.current === 'zoom' ? '#3dffa8' : '#3fe0ff'
         ctx.lineWidth = 2 * devicePixelRatio
         ctx.shadowColor = ctx.strokeStyle
         ctx.shadowBlur = 8
@@ -180,9 +188,11 @@ export function HandControl({ explode, onExplode, cam, allowSwipe, onSwipe, onAc
         lastSent.current = out.explode
         live.current.onExplode(Math.round(out.explode * 100) / 100)
       }
-      if (out.rotate) {
-        cam.current.yaw += out.rotate[0]
-        cam.current.pitch += out.rotate[1]
+      if (out.twist !== undefined) cam.current.yaw = out.twist
+      if (out.explode !== undefined && out.twist !== undefined) {
+        const deg = Math.round((out.twist * 180) / Math.PI / 5) * 5
+        const r = `✋ EXPLODE ${Math.round(out.explode * 100)}% · ↻ ${deg > 0 ? '+' : ''}${deg}°`
+        setReadout(r)
       }
       if (out.zoom) cam.current.zoomLog += Math.log(out.zoom)
       if (out.swipe) {
@@ -264,14 +274,14 @@ export function HandControl({ explode, onExplode, cam, allowSwipe, onSwipe, onAc
           </div>
         )}
         {phase === 'running' && (
-          <div className={`hand-gesture mono ${gesture}`}>{GESTURE_LABEL[gesture]}</div>
+          <div className={`hand-gesture mono ${gesture}`}>{gesture === 'hand' && readout ? readout : GESTURE_LABEL[gesture]}</div>
         )}
         {flash && <div className="hand-flash mono">{flash}</div>}
       </div>
       {phase === 'running' && (
         <div className="hand-help mono">
           <span>✋↔✊ explode</span>
-          <span>🤏 drag · rotate</span>
+          <span>↺↻ twist hand · turn (fingers up = start)</span>
           <span>🙌 zoom</span>
           {allowSwipe && <span>↔ swipe · step</span>}
           <button onClick={recalibrate}>recalibrate</button>

@@ -101,26 +101,36 @@ const MIN_DIST = 2.5
 const MAX_DIST = 13
 const MAX_POLAR = Math.PI / 2.05
 
-/** Applies hand-control rotate/zoom to the orbit camera, easing out a little each frame. */
+/**
+ * Hand control → orbit camera. The view on screen when hand control starts is the starting position;
+ * the hand's twist sets the angle from there (absolute, so fingers up always returns to the start).
+ */
 function HandCamera({ cam }: { cam: MutableRefObject<HandCam> }) {
   const controls = useThree((s) => s.controls) as unknown as { target: THREE.Vector3; update: () => void } | null
   const camera = useThree((s) => s.camera)
   const sph = useMemo(() => new THREE.Spherical(), [])
   const off = useMemo(() => new THREE.Vector3(), [])
+  const base = useRef<number | null>(null)
   useFrame(() => {
     const c = cam.current
-    if (!controls || (Math.abs(c.yaw) < 1e-4 && Math.abs(c.pitch) < 1e-4 && Math.abs(c.zoomLog) < 1e-4)) return
-    const k = 0.35
-    const yaw = c.yaw * k
-    const pitch = c.pitch * k
-    const zl = c.zoomLog * k
-    c.yaw -= yaw
-    c.pitch -= pitch
-    c.zoomLog -= zl
+    if (!controls) return
+    if (!c.active) {
+      base.current = null
+      return
+    }
     off.copy(camera.position).sub(controls.target)
     sph.setFromVector3(off)
-    sph.theta -= yaw
-    sph.phi = Math.min(MAX_POLAR, Math.max(0.15, sph.phi - pitch))
+    if (c.resetBase || base.current === null) {
+      base.current = sph.theta
+      c.resetBase = false
+    }
+    // glide towards the angle your hand sets (shortest way round)
+    let d = base.current - c.yaw - sph.theta
+    d = Math.atan2(Math.sin(d), Math.cos(d))
+    const zl = c.zoomLog * 0.35
+    c.zoomLog -= zl
+    if (Math.abs(d) < 1e-4 && Math.abs(zl) < 1e-5) return
+    sph.theta += d * 0.25
     sph.radius = Math.min(MAX_DIST, Math.max(MIN_DIST, sph.radius * Math.exp(zl)))
     off.setFromSpherical(sph)
     camera.position.copy(controls.target).add(off)

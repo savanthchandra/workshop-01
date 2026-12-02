@@ -281,7 +281,7 @@ export function HandControl({ explode, onExplode, cam, allowSwipe, onSwipe, onAc
       {phase === 'running' && (
         <div className="hand-help mono">
           <span>✋↔✊ explode</span>
-          <span>↺↻ twist hand · turn (fingers up = start)</span>
+          <span>↺↻ twist hand · turn (fingers up = start, ~55° = back side)</span>
           <span>🙌 zoom</span>
           {allowSwipe && <span>↔ swipe · step</span>}
           <button onClick={recalibrate}>recalibrate</button>

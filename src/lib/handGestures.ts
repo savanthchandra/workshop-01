@@ -41,10 +41,13 @@ const PALM = [0, 5, 9, 13, 17]
 // explode: below 20% of your range = assembled, above 80% = fully exploded
 const LOW = 0.2
 const HIGH = 0.8
-// twist: hand angle × 2 = model angle, small wobble around upright counts as upright
-export const TWIST_GAIN = 2
-const TWIST_DEADZONE = (8 * Math.PI) / 180
+// twist: ~55° of hand lean = half a turn (180°) each way, so left + right cover the full 360°.
+// A small wobble around upright counts as upright; the curve is gentle near upright, faster at the edges.
+const DEG = Math.PI / 180
+const TWIST_DEADZONE = 6 * DEG
+export const TWIST_FULL = 55 * DEG // hand lean that gives 180°
 const TWIST_MAX = Math.PI
+const TWIST_CURVE = 1.3
 
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y)
 const palmSize = (h: Pt[]) => dist(h[WRIST], h[MIDDLE_KNUCKLE]) || 1e-6
@@ -69,8 +72,8 @@ export function palmCenter(h: Pt[]): Pt {
 
 /** Hand angle → model angle, with a small dead zone around upright so 0° is easy to hit. */
 export function twistFor(roll: number): number {
-  const r = Math.abs(roll) < TWIST_DEADZONE ? 0 : roll - Math.sign(roll) * TWIST_DEADZONE
-  return clamp(r * TWIST_GAIN, -TWIST_MAX, TWIST_MAX)
+  const u = clamp((Math.abs(roll) - TWIST_DEADZONE) / (TWIST_FULL - TWIST_DEADZONE), 0, 1)
+  return Math.sign(roll) * TWIST_MAX * Math.pow(u, TWIST_CURVE)
 }
 
 /**

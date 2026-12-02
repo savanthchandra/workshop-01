@@ -1,6 +1,6 @@
 import { OrbitControls, Sparkles, useGLTF } from '@react-three/drei'
-import { Canvas, useFrame } from '@react-three/fiber'
-import { Component, Suspense, useMemo, useRef, type ReactNode } from 'react'
+import { Canvas, useFrame, useThree } from '@react-three/fiber'
+import { Component, Suspense, useMemo, useRef, type MutableRefObject, type ReactNode } from 'react'
 import * as THREE from 'three'
 import type { Project } from '../../bench/types'
 import type { Part } from '../../types'
@@ -8,6 +8,7 @@ import { BenchModel } from './BenchModel'
 import type { Look } from './DetailPart'
 import { DroneModel, type DroneLiveBridge } from './DroneModel'
 import { F450Model, type F450LiveBridge } from './F450Model'
+import type { HandCam } from './HandControl'
 import { RoverModel, type LiveControls } from './RoverModel'
 
 // BASE_URL is '/' locally and '/workshop-01/' on GitHub Pages
@@ -31,6 +32,8 @@ interface Props {
   drone?: { visible: Set<string>; incoming: string | null; live: DroneLiveBridge | null }
   /** Full-size F450 Autonomous GPS Drone + Gazebo waypoint arena */
   f450?: { visible: Set<string>; incoming: string | null; live: F450LiveBridge | null }
+  /** rotate / zoom moves from hand control */
+  handCam?: MutableRefObject<HandCam>
 }
 
 /** Falls back to the simple model if the Blender file can't load. */
@@ -92,6 +95,39 @@ function Platform({ live }: { live: LiveControls | null }) {
       </mesh>
     </group>
   )
+}
+
+const MIN_DIST = 2.5
+const MAX_DIST = 13
+const MAX_POLAR = Math.PI / 2.05
+
+/** Applies hand-control rotate/zoom to the orbit camera, easing out a little each frame. */
+function HandCamera({ cam }: { cam: MutableRefObject<HandCam> }) {
+  const controls = useThree((s) => s.controls) as unknown as { target: THREE.Vector3; update: () => void } | null
+  const camera = useThree((s) => s.camera)
+  const sph = useMemo(() => new THREE.Spherical(), [])
+  const off = useMemo(() => new THREE.Vector3(), [])
+  useFrame(() => {
+    const c = cam.current
+    if (!controls || (Math.abs(c.yaw) < 1e-4 && Math.abs(c.pitch) < 1e-4 && Math.abs(c.zoomLog) < 1e-4)) return
+    const k = 0.35
+    const yaw = c.yaw * k
+    const pitch = c.pitch * k
+    const zl = c.zoomLog * k
+    c.yaw -= yaw
+    c.pitch -= pitch
+    c.zoomLog -= zl
+    off.copy(camera.position).sub(controls.target)
+    sph.setFromVector3(off)
+    sph.theta -= yaw
+    sph.phi = Math.min(MAX_POLAR, Math.max(0.15, sph.phi - pitch))
+    sph.radius = Math.min(MAX_DIST, Math.max(MIN_DIST, sph.radius * Math.exp(zl)))
+    off.setFromSpherical(sph)
+    camera.position.copy(controls.target).add(off)
+    camera.lookAt(controls.target)
+    controls.update()
+  })
+  return null
 }
 
 export function BayScene(p: Props) {
@@ -164,11 +200,12 @@ export function BayScene(p: Props) {
         enableDamping
         autoRotate={p.autoRotate}
         autoRotateSpeed={0.8}
-        minDistance={2.5}
-        maxDistance={13}
-        maxPolarAngle={Math.PI / 2.05}
+        minDistance={MIN_DIST}
+        maxDistance={MAX_DIST}
+        maxPolarAngle={MAX_POLAR}
         enablePan={false}
       />
+      {p.handCam && <HandCamera cam={p.handCam} />}
     </Canvas>
   )
 }

@@ -14,6 +14,7 @@ import { BayScene } from './BayScene'
 import { DroneHud } from './DroneHud'
 import { F450Hud } from './F450Hud'
 import { GoLive } from './GoLive'
+import { HandControl, type HandCam } from './HandControl'
 import type { LiveControls } from './RoverModel'
 
 type Mode = 'inspect' | 'assemble' | 'live'
@@ -116,6 +117,8 @@ export default function ProjectBay() {
   const [battery, setBattery] = useState(86)
   const [detailed, setDetailed] = useState(true)
   const [look, setLook] = useState<'holo' | 'real'>('holo')
+  const [handOn, setHandOn] = useState(false)
+  const handCam = useRef<HandCam>({ yaw: 0, pitch: 0, zoomLog: 0 })
   const [dronePid, setDronePid] = useState<PidConfig>(DEFAULT_PID)
   const droneStateRef = useRef<DroneState>(createDroneState())
   const droneInputRef = useRef<DroneInput>({ throttle: 0.5, pitch: 0, roll: 0, yaw: 0 })
@@ -227,6 +230,12 @@ export default function ProjectBay() {
       : undefined
   const stepTitle = isRover ? roverDef?.name : isDrone ? droneDef?.name : isF450 ? f450Def?.name : bSteps[curStep]?.title
   const stepText = isRover ? roverDef?.step : isDrone ? droneDef?.step : isF450 ? f450Def?.step : bSteps[curStep]?.text
+
+  const onHandSwipe = (dir: 1 | -1) => {
+    if (dir > 0) sfx.confirm()
+    else sfx.click()
+    setStep((s) => Math.max(0, Math.min(stepCount - 1, s + dir)))
+  }
 
   const pick = (id: string | null) => {
     if (mode === 'live') return
@@ -381,7 +390,7 @@ export default function ProjectBay() {
               onHover={setHovered}
               onSelect={pick}
               live={mode === 'live' && isRover ? live : null}
-              autoRotate={mode === 'inspect' && !selected && !hovered}
+              autoRotate={mode === 'inspect' && !selected && !hovered && !handOn}
               detailed={detailed}
               look={look}
               bench={project ? { project, partsById, visible: benchVisible, wired: benchWired } : undefined}
@@ -403,6 +412,7 @@ export default function ProjectBay() {
                     }
                   : undefined
               }
+              handCam={handCam}
             />
             {isRover && (
               <div className="view-toggles">
@@ -421,6 +431,16 @@ export default function ProjectBay() {
               <div className="empty" style={{ position: 'absolute', inset: 0, paddingTop: '30%' }}>
                 THIS PROJECT HAS NO PARTS YET · ADD SOME ON THE WORKBENCH
               </div>
+            )}
+            {mode !== 'live' && (
+              <HandControl
+                explode={explode}
+                onExplode={setExplode}
+                cam={handCam}
+                allowSwipe={mode === 'assemble'}
+                onSwipe={onHandSwipe}
+                onActiveChange={setHandOn}
+              />
             )}
             {!(mode === 'live' && (isRover || isDrone || isF450)) && (
               <div className="explode-bar">
@@ -514,7 +534,7 @@ export default function ProjectBay() {
             <div className="idle">
               <div className="label">TAP A PART OR PICK ONE FROM THE LIST</div>
               <p className="dim" style={{ maxWidth: 260 }}>
-                Slide <b className="c">Explode</b> to pull it apart, or switch to <b className="c">Assemble</b> for a step-by-step build.
+                Slide <b className="c">Explode</b> to pull it apart, or switch to <b className="c">Assemble</b> for a step-by-step build. Try <b className="c">✋ Hand control</b> to do it with your webcam.
               </p>
             </div>
           )}

@@ -23,6 +23,7 @@ const COMPILER: Credit[] = [
 const SITE: Credit[] = [
   { name: 'avr8js', what: 'ATmega328P chip emulator behind Holo-Sim', license: 'MIT', url: 'https://github.com/wokwi/avr8js' },
   { name: 'Three.js · React Three Fiber · drei', what: '3D Project Bay', license: 'MIT', url: 'https://threejs.org' },
+  { name: 'MediaPipe Hand Landmarker', what: 'Hand tracking for Project Bay hand control (runs in your browser; video never leaves your computer)', license: 'Apache-2.0', url: 'https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker' },
   { name: 'React · Zustand · Vite', what: 'App framework, state, build tool', license: 'MIT', url: 'https://react.dev' },
   { name: 'GSAP', what: 'Boot-sequence animation', license: 'GSAP Standard License (free)', url: 'https://gsap.com/standard-license' },
   { name: 'Orbitron · Rajdhani · JetBrains Mono', what: 'Fonts', license: 'SIL Open Font License 1.1', url: 'https://fonts.google.com' },

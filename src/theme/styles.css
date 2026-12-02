@@ -800,3 +800,24 @@ button { cursor: pointer; background: none; border: none; }
 .shortcut-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 6px 10px; border-radius: 6px; border: 1px solid rgba(var(--cyan-a), .16); background: rgba(2, 10, 18, .55); font-size: 14px; }
 .shortcut-keys { display: flex; gap: 5px; flex-shrink: 0; }
 .shortcut-keys kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 24px; padding: 0 7px; border-radius: 4px; border: 1px solid var(--line-hi); background: rgba(var(--cyan-a), .1); color: var(--cyan); font-family: var(--f-mono); font-size: 11px; }
+
+/* ---- Project Bay: hand control (webcam) */
+.hand-ctl { position: absolute; top: 12px; left: 12px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; z-index: 2; max-width: 280px; }
+.hand-btn { font-size: 11px; padding: 7px 12px; letter-spacing: .12em; }
+.hand-err { font-size: 13px; line-height: 1.35; color: var(--amber); padding: 8px 10px; border: 1px solid rgba(255, 181, 71, .5); border-radius: 8px; background: rgba(2, 10, 18, .9); }
+.hand-cam { position: relative; width: 260px; aspect-ratio: 4 / 3; border-radius: 10px; overflow: hidden; border: 1px solid var(--line-hi); background: #020a12; box-shadow: 0 0 24px rgba(var(--cyan-a), .18); }
+.hand-cam[hidden] { display: none; }
+.hand-cam video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); opacity: .45; filter: saturate(.4) hue-rotate(150deg); }
+.hand-cam canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.hand-msg { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-align: center; background: rgba(2, 10, 18, .55); font-size: 13px; color: var(--text-hi); }
+.hand-msg b { font-family: var(--f-display); font-size: 12px; letter-spacing: .1em; color: var(--cyan); }
+.hand-msg .mono { font-size: 30px; color: var(--text-hi); line-height: 1; }
+.hand-msg .dim { font-size: 11px; }
+.hand-skip { margin-top: 4px; font-size: 11px; color: var(--dim); text-decoration: underline; }
+.hand-gesture { position: absolute; left: 6px; right: 6px; bottom: 6px; text-align: center; font-size: 10px; letter-spacing: .08em; padding: 4px 6px; border-radius: 5px; background: rgba(2, 10, 18, .8); color: var(--cyan); }
+.hand-gesture.none { color: var(--dim); }
+.hand-gesture.pinch { color: var(--amber); }
+.hand-gesture.zoom, .hand-gesture.swipe { color: var(--green); }
+.hand-flash { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); font-size: 11px; padding: 4px 8px; border-radius: 5px; background: rgba(2, 10, 18, .9); color: var(--green); border: 1px solid rgba(61, 255, 168, .5); width: max-content; max-width: 92%; text-align: center; }
+.hand-help { display: flex; flex-wrap: wrap; gap: 4px 8px; font-size: 10px; color: var(--dim); padding: 6px 8px; border-radius: 6px; background: rgba(2, 10, 18, .8); border: 1px solid var(--line); }
+.hand-help button { color: var(--cyan); text-decoration: underline; font-size: 10px; }

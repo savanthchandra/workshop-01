@@ -114,7 +114,7 @@ function HandCamera({ cam }: { cam: MutableRefObject<HandCam> }) {
   const base = useRef<number | null>(null)
   // the angle we've turned so far, kept unwrapped so passing 180° never flips the long way round
   const applied = useRef(0)
-  useFrame(() => {
+  useFrame((_, delta) => {
     const c = cam.current
     if (!controls) return
     if (!c.active) {
@@ -133,7 +133,8 @@ function HandCamera({ cam }: { cam: MutableRefObject<HandCam> }) {
     const zl = c.zoomLog * 0.35
     c.zoomLog -= zl
     if (Math.abs(d) < 1e-4 && Math.abs(zl) < 1e-5) return
-    applied.current += d * 0.25
+    // same glide speed at 60, 120 or 144 Hz screens
+    applied.current += d * (1 - Math.exp(-Math.min(delta, 0.1) * 16))
     sph.theta = base.current - applied.current
     sph.radius = Math.min(MAX_DIST, Math.max(MIN_DIST, sph.radius * Math.exp(zl)))
     off.setFromSpherical(sph)

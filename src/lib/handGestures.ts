@@ -197,7 +197,7 @@ export class OneEuro {
 export class GestureEngine {
   calib: Calib = { ...DEFAULT_CALIB }
   private explodeF = new OneEuro(0.6, 1.2)
-  private twistF = new OneEuro(1.0, 0.8)
+  private twistF = new OneEuro(0.7, 0.6)
   private explode = 0
   private lastZoomDist: number | null = null
   private quietUntil = 0 // ignore the hand briefly after a zoom or swipe

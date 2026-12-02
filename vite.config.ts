@@ -10,6 +10,8 @@ export default defineConfig(({ command, isPreview }) => ({
   // pre-bundle the 3D libraries up front so the dev server never mixes two copies of React
   optimizeDeps: { include: ['three', '@react-three/fiber', '@react-three/drei'] },
   resolve: { dedupe: ['react', 'react-dom', 'three'] },
+  // the hand-tracker worker is an ES module (it loads MediaPipe with a dynamic import)
+  worker: { format: 'es' },
   build: {
     chunkSizeWarningLimit: 700,
     rollupOptions: {

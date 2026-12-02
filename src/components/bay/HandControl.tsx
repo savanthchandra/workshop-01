@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react'
 import { DEFAULT_CALIB, GestureEngine, median, openness, type Gesture, type Pt, type Pt3 } from '../../lib/handGestures'
-import { loadHandTracker } from '../../lib/handTracker'
+import { loadHandTracker, type HandResult, type HandTracker } from '../../lib/handTracker'
 import { sfx } from '../../lib/sfx'
 
 /** Hand → camera link, read every frame inside the 3D scene (see HandCamera in BayScene). */
@@ -117,21 +117,28 @@ export function HandControl({ explode, onExplode, cam, allowSwipe, onSwipe, onAc
     setPhase('running')
   }
 
-  const loop = (tracker: Awaited<ReturnType<typeof loadHandTracker>>) => {
+  const loop = (tracker: HandTracker) => {
     let lastVideoTime = -1
+    let busy = false // one frame at a time: if the tracker is still working, skip this webcam frame
     const tick = () => {
       raf.current = requestAnimationFrame(tick)
       const v = video.current
       const cv = canvas.current
-      if (!v || !cv || v.readyState < 2 || v.currentTime === lastVideoTime) return
+      if (busy || !v || !cv || v.readyState < 2 || v.currentTime === lastVideoTime) return
       lastVideoTime = v.currentTime
       const now = performance.now()
-      let res
-      try {
-        res = tracker.detectForVideo(v, now)
-      } catch {
-        return
-      }
+      busy = true
+      tracker.detect(v, now).then(
+        (res) => {
+          busy = false
+          if (phaseRef.current !== 'off' && video.current && canvas.current) handle(res, now, video.current, canvas.current)
+        },
+        () => {
+          busy = false
+        },
+      )
+    }
+    const handle = (res: HandResult, now: number, v: HTMLVideoElement, cv: HTMLCanvasElement) => {
       const aspect = (v.videoWidth || 4) / (v.videoHeight || 3)
       // mirror so moving your hand right moves it right on screen; scale x for true proportions
       const hands: Pt[][] = (res.landmarks ?? []).map((h) => h.map((p) => ({ x: (1 - p.x) * aspect, y: p.y })))
@@ -140,8 +147,11 @@ export function HandControl({ explode, onExplode, cam, allowSwipe, onSwipe, onAc
 
       // ---- draw the skeleton
       const ctx = cv.getContext('2d')!
-      const W = (cv.width = cv.clientWidth * devicePixelRatio)
-      const H = (cv.height = cv.clientHeight * devicePixelRatio)
+      // only resize the drawing surface when its size really changes (resizing every frame is slow)
+      const W = Math.round(cv.clientWidth * devicePixelRatio)
+      const H = Math.round(cv.clientHeight * devicePixelRatio)
+      if (cv.width !== W) cv.width = W
+      if (cv.height !== H) cv.height = H
       ctx.clearRect(0, 0, W, H)
       for (const h of hands) {
         const g = gestureRef.current

@@ -22,6 +22,13 @@ const GROUPS: { title: string; items: Shortcut[] }[] = [
     ],
   },
   {
+    title: 'Project Bay',
+    items: [
+      { keys: ['F'], action: 'Full-screen hologram on / off' },
+      { keys: ['Esc'], action: 'Leave full screen' },
+    ],
+  },
+  {
     title: 'Project Bay · PiCar-B Go Live',
     items: [
       { keys: ['W', 'S'], action: 'Drive forward / reverse' },

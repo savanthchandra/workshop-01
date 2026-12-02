@@ -44,6 +44,8 @@ const GESTURE_LABEL: Record<Gesture, string> = {
   hand: '✋',
   zoom: '🙌 TWO HANDS · ZOOM',
   swipe: '↔ SWIPE · STEP',
+  thumb: '👍 HOLD…',
+  paused: '⏸ PAUSED · 👍 TO RESUME',
 }
 
 export function HandControl({ explode, onExplode, cam, allowSwipe, onSwipe, onActiveChange }: Props) {
@@ -54,6 +56,7 @@ export function HandControl({ explode, onExplode, cam, allowSwipe, onSwipe, onAc
   const [flash, setFlash] = useState<string | null>(null)
   const [noHand, setNoHand] = useState(false)
   const [readout, setReadout] = useState('')
+  const [paused, setPaused] = useState(false)
 
   const video = useRef<HTMLVideoElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -103,6 +106,7 @@ export function HandControl({ explode, onExplode, cam, allowSwipe, onSwipe, onAc
       setTimeout(() => setFlash(null), 3500)
     }
     engine.current.setExplode(live.current.explode)
+    setPaused(false)
     // whatever view is on screen now is the starting position: fingers up = this angle
     cam.current.yaw = 0
     cam.current.resetBase = true
@@ -136,7 +140,8 @@ export function HandControl({ explode, onExplode, cam, allowSwipe, onSwipe, onAc
       const H = (cv.height = cv.clientHeight * devicePixelRatio)
       ctx.clearRect(0, 0, W, H)
       for (const h of hands) {
-        ctx.strokeStyle = gestureRef.current === 'zoom' ? '#3dffa8' : '#3fe0ff'
+        const g = gestureRef.current
+        ctx.strokeStyle = g === 'zoom' ? '#3dffa8' : g === 'paused' || g === 'thumb' ? '#ffb547' : '#3fe0ff'
         ctx.lineWidth = 2 * devicePixelRatio
         ctx.shadowColor = ctx.strokeStyle
         ctx.shadowBlur = 8
@@ -180,6 +185,13 @@ export function HandControl({ explode, onExplode, cam, allowSwipe, onSwipe, onAc
 
       // ---- gestures → Project Bay
       const out = engine.current.update(hands, now, live.current.allowSwipe)
+      if (out.toggled) {
+        setPaused(out.toggled === 'pause')
+        if (out.toggled === 'pause') sfx.click()
+        else sfx.confirm()
+        setFlash(out.toggled === 'pause' ? '⏸ PAUSED · hand moves are ignored' : '▶ RESUMED')
+        setTimeout(() => setFlash(null), 1200)
+      }
       if (out.gesture !== gestureRef.current) {
         gestureRef.current = out.gesture
         setGesture(out.gesture)
@@ -259,7 +271,7 @@ export function HandControl({ explode, onExplode, cam, allowSwipe, onSwipe, onAc
         ✋ {on ? 'HAND CONTROL ON' : 'HAND CONTROL'}
       </button>
       {phase === 'error' && <div className="hand-err">{error}</div>}
-      <div className="hand-cam" hidden={!on}>
+      <div className={`hand-cam ${paused ? 'paused' : ''}`} hidden={!on}>
         <video ref={video} playsInline muted />
         <canvas ref={canvas} />
         {phase === 'loading' && <div className="hand-msg">Starting camera + hand tracker…</div>}
@@ -283,6 +295,7 @@ export function HandControl({ explode, onExplode, cam, allowSwipe, onSwipe, onAc
           <span>✋↔✊ explode</span>
           <span>↺↻ twist hand · turn (fingers up = start, ~55° = back side)</span>
           <span>🙌 zoom</span>
+          <span>👍 hold · pause / resume</span>
           {allowSwipe && <span>↔ swipe · step</span>}
           <button onClick={recalibrate}>recalibrate</button>
         </div>

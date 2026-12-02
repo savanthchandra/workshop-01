@@ -118,6 +118,39 @@ export default function ProjectBay() {
   const [detailed, setDetailed] = useState(true)
   const [look, setLook] = useState<'holo' | 'real'>('holo')
   const [handOn, setHandOn] = useState(false)
+  // full-screen hologram: the 3D view (with its overlays) fills the whole screen
+  const stageRef = useRef<HTMLDivElement>(null)
+  const [fullscreen, setFullscreen] = useState(false)
+  const toggleFullscreen = useCallback(() => {
+    sfx.click()
+    const el = stageRef.current as (HTMLDivElement & { webkitRequestFullscreen?: () => void }) | null
+    const doc = document as Document & { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => void }
+    if (document.fullscreenElement || doc.webkitFullscreenElement) {
+      if (document.exitFullscreen) void document.exitFullscreen()
+      else doc.webkitExitFullscreen?.()
+    } else if (el) {
+      if (el.requestFullscreen) void el.requestFullscreen().catch(() => {})
+      else el.webkitRequestFullscreen?.()
+    }
+  }, [])
+  useEffect(() => {
+    const sync = () => {
+      const doc = document as Document & { webkitFullscreenElement?: Element }
+      setFullscreen(!!stageRef.current && (document.fullscreenElement ?? doc.webkitFullscreenElement) === stageRef.current)
+    }
+    const key = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement
+      if ((e.key === 'f' || e.key === 'F') && !e.metaKey && !e.ctrlKey && !e.altKey && !/INPUT|TEXTAREA|SELECT/.test(t.tagName) && !t.isContentEditable) toggleFullscreen()
+    }
+    document.addEventListener('fullscreenchange', sync)
+    document.addEventListener('webkitfullscreenchange', sync)
+    window.addEventListener('keydown', key)
+    return () => {
+      document.removeEventListener('fullscreenchange', sync)
+      document.removeEventListener('webkitfullscreenchange', sync)
+      window.removeEventListener('keydown', key)
+    }
+  }, [toggleFullscreen])
   const handCam = useRef<HandCam>({ active: false, yaw: 0, resetBase: false, zoomLog: 0 })
   const [dronePid, setDronePid] = useState<PidConfig>(DEFAULT_PID)
   const droneStateRef = useRef<DroneState>(createDroneState())
@@ -379,7 +412,7 @@ export default function ProjectBay() {
               </div>
             </div>
           </div>
-          <div className="bay-canvas panel">
+          <div className={`bay-canvas panel ${fullscreen ? 'holo-fs' : ''}`} ref={stageRef}>
             <BayScene
               key={subject} // fresh camera framing for each project
               explode={explode}
@@ -426,6 +459,21 @@ export default function ProjectBay() {
                 </div>
               </div>
             )}
+            {fullscreen && (
+              <div className="holo-hud" aria-hidden>
+                <span className="holo-corner tl" />
+                <span className="holo-corner tr" />
+                <span className="holo-corner bl" />
+                <span className="holo-corner br" />
+                <div className="holo-title">
+                  <span className="mono">WORKSHOP 01 · HOLOGRAM</span>
+                  <b>{titleName}</b>
+                </div>
+              </div>
+            )}
+            <button className="btn fs-btn" onClick={toggleFullscreen} title="Full-screen hologram (F)" aria-pressed={fullscreen}>
+              {fullscreen ? '✕ EXIT FULL SCREEN' : '⛶ FULL SCREEN'}
+            </button>
             {hovered && <div className="bay-tip mono">{listItems.find((p) => p.id === hovered)?.name}</div>}
             {project && project.placed.length === 0 && (
               <div className="empty" style={{ position: 'absolute', inset: 0, paddingTop: '30%' }}>

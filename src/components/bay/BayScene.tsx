@@ -9,6 +9,7 @@ import type { Look } from './DetailPart'
 import { DroneModel, type DroneLiveBridge } from './DroneModel'
 import { F450Model, type F450LiveBridge } from './F450Model'
 import type { HandCam } from './HandControl'
+import { useGlide } from './useGlide'
 import { RoverModel, type LiveControls } from './RoverModel'
 
 // BASE_URL is '/' locally and '/workshop-01/' on GitHub Pages
@@ -98,7 +99,7 @@ function Platform({ live }: { live: LiveControls | null }) {
 }
 
 const MIN_DIST = 2.5
-const MAX_DIST = 13
+const MAX_DIST = 17
 const MAX_POLAR = Math.PI / 2.05
 
 /**
@@ -143,7 +144,45 @@ function HandCamera({ cam }: { cam: MutableRefObject<HandCam> }) {
   return null
 }
 
+/**
+ * Keeps exploded parts on screen: as the model comes apart the camera backs off and aims a little
+ * higher, and returns as it assembles. Works on top of your own zoom/orbit (it only adds the change).
+ */
+function ExplodeFrame({ explode, extra, lift }: { explode: number; extra: number; lift: number }) {
+  const controls = useThree((s) => s.controls) as unknown as { target: THREE.Vector3; update: () => void } | null
+  const camera = useThree((s) => s.camera)
+  const scene = useThree((s) => s.scene)
+  const e = useGlide(explode, 10)
+  const last = useRef({ r: 0, y: 0 })
+  const off = useMemo(() => new THREE.Vector3(), [])
+  useFrame(() => {
+    if (!controls) return
+    const r = e.current * extra
+    const y = e.current * lift
+    const dr = r - last.current.r
+    const dy = y - last.current.y
+    if (Math.abs(dr) < 1e-5 && Math.abs(dy) < 1e-5) return
+    last.current = { r, y }
+    controls.target.y += dy
+    camera.position.y += dy
+    off.copy(camera.position).sub(controls.target)
+    off.setLength(Math.min(MAX_DIST, Math.max(MIN_DIST, off.length() + dr)))
+    camera.position.copy(controls.target).add(off)
+    // push the distance haze back with the camera so far parts don't fade out
+    if (scene.fog instanceof THREE.Fog) {
+      scene.fog.near += dr
+      scene.fog.far += dr
+    }
+    controls.update()
+  })
+  return null
+}
+
+// how far to back off / lift when fully exploded, per model (tuned so every part stays in view)
+const FRAME = { rover: { extra: 3.5, lift: 0.85 }, drone: { extra: 2.2, lift: 0.5 }, f450: { extra: 3.2, lift: 0.7 }, bench: { extra: 1.6, lift: 0.4 } }
+
 export function BayScene(p: Props) {
+  const frame = p.bench ? FRAME.bench : p.drone ? FRAME.drone : p.f450 ? FRAME.f450 : FRAME.rover
   return (
     <Canvas
       // circuits are flat and wide, so look down at them a bit more than at the rover; F450 gets a wider Gazebo camera
@@ -218,6 +257,7 @@ export function BayScene(p: Props) {
         maxPolarAngle={MAX_POLAR}
         enablePan={false}
       />
+      <ExplodeFrame explode={p.explode} extra={frame.extra} lift={frame.lift} />
       {p.handCam && <HandCamera cam={p.handCam} />}
     </Canvas>
   )

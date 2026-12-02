@@ -3,6 +3,7 @@
 //   twist hand like a knob → model angle (fingers straight up = starting angle)
 //   quick sideways swipe  → next / previous build step
 //   two hands apart/close → zoom
+//   👍 thumbs up (hold)    → pause / resume: while paused, moving your hand changes nothing
 // Points are already mirrored (x grows to YOUR right) and x is scaled by the video's aspect ratio,
 // so distances and angles are in true proportions.
 
@@ -18,7 +19,7 @@ export interface Calib {
 }
 export const DEFAULT_CALIB: Calib = { open: 1.9, fist: 1.05 }
 
-export type Gesture = 'none' | 'hand' | 'zoom' | 'swipe'
+export type Gesture = 'none' | 'hand' | 'zoom' | 'swipe' | 'thumb' | 'paused'
 
 export interface GestureOut {
   gesture: Gesture
@@ -30,6 +31,10 @@ export interface GestureOut {
   zoom?: number
   /** +1 next step, -1 previous step */
   swipe?: 1 | -1
+  /** hand control is paused (thumbs up) */
+  paused: boolean
+  /** set on the frame the pause turns on or off */
+  toggled?: 'pause' | 'resume'
 }
 
 // MediaPipe hand point numbers
@@ -52,6 +57,22 @@ const TWIST_CURVE = 1.3
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y)
 const palmSize = (h: Pt[]) => dist(h[WRIST], h[MIDDLE_KNUCKLE]) || 1e-6
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
+
+const THUMB_HOLD_MS = 450 // hold the thumbs up this long to pause / resume
+const THUMB_LOOKBACK_MS = 500 // undo whatever the hand did while forming the thumbs up
+
+/**
+ * 👍: the four fingers curled in, the thumb stretched out and pointing up
+ * (its tip is the highest point of the hand).
+ */
+export function isThumbsUp(h: Pt[]): boolean {
+  const p = palmSize(h)
+  const fingersCurled = TIPS.every((i) => dist(h[i], h[WRIST]) / p < 1.35)
+  const thumbOut = dist(h[4], h[5]) / p > 0.7
+  const thumbUp = (h[2].y - h[4].y) / p > 0.55
+  const highest = [5, 6, 8, 12, 16, 20].every((i) => h[4].y < h[i].y - 0.15 * p)
+  return fingersCurled && thumbOut && thumbUp && highest
+}
 
 /** Average fingertip-to-wrist distance in palm lengths: ~1 for a fist, ~2 for an open hand. */
 export function openness(h: Pt[]): number {
@@ -125,11 +146,64 @@ export class GestureEngine {
   private quietUntil = 0 // ignore the hand briefly after a zoom or swipe
   private swipeTrail: { t: number; x: number; y: number }[] = []
   private swipeCooldownUntil = 0
+  private paused = false
+  private thumbSince: number | null = null
+  private thumbDone = false // already toggled during this thumbs up
+  private thumbRestore: { explode: number; twist: number } | null = null
+  private lastTwist = 0
+  private history: { t: number; explode: number; twist: number }[] = []
 
   /** Start explode from where the slider is, so turning hand control on doesn't jump. */
   setExplode(v: number) {
     this.explodeF.reset(v)
     this.twistF.reset(0)
+    this.explode = v
+    this.lastTwist = 0
+    this.history = []
+    this.paused = false
+    this.thumbSince = null
+  }
+
+  /** The values from just before the hand started forming a thumbs up. */
+  private valuesBefore(t: number) {
+    const old = this.history.filter((h) => h.t <= t - THUMB_LOOKBACK_MS)
+    const v = old.length ? old[old.length - 1] : this.history[0]
+    return v ? { explode: v.explode, twist: v.twist } : { explode: this.explode, twist: this.lastTwist }
+  }
+
+  /** Thumbs up handling. Returns an output while it is in charge of the frame, otherwise null. */
+  private thumb(h: Pt[], t: number): GestureOut | null {
+    if (!isThumbsUp(h)) {
+      this.thumbSince = null
+      this.thumbDone = false
+      return null
+    }
+    if (this.thumbSince === null) {
+      this.thumbSince = t
+      // straight away put the model back to how it was before the hand started forming the 👍
+      const r = this.valuesBefore(t)
+      this.thumbRestore = r
+      if (!this.paused) {
+        this.explodeF.reset(r.explode)
+        this.twistF.reset(r.twist)
+        this.explode = r.explode
+        this.lastTwist = r.twist
+        return { gesture: 'thumb', paused: false, explode: r.explode, twist: r.twist }
+      }
+    }
+    if (!this.thumbDone && t - this.thumbSince >= THUMB_HOLD_MS) {
+      this.thumbDone = true
+      this.paused = !this.paused
+      const r = this.thumbRestore!
+      // continue (later) from the values before the thumbs up, not from the thumbs-up pose
+      this.explodeF.reset(r.explode)
+      this.twistF.reset(r.twist)
+      this.explode = r.explode
+      this.lastTwist = r.twist
+      return { gesture: 'thumb', paused: this.paused, toggled: this.paused ? 'pause' : 'resume', explode: r.explode, twist: r.twist }
+    }
+    // while the thumbs up is held, nothing moves
+    return { gesture: 'thumb', paused: this.paused }
   }
 
   /** Map raw openness to 0..1 using the calibration: ≥80% open = 1, ≤20% = 0. */
@@ -143,7 +217,20 @@ export class GestureEngine {
     if (hands.length === 0) {
       this.lastZoomDist = null
       this.swipeTrail = []
-      return { gesture: 'none' }
+      this.thumbSince = null
+      this.thumbDone = false
+      return { gesture: 'none', paused: this.paused }
+    }
+
+    // ---- 👍 pause / resume (one hand)
+    if (hands.length === 1) {
+      const out = this.thumb(hands[0], t)
+      if (out) return out
+    }
+    if (this.paused) {
+      this.lastZoomDist = null
+      this.swipeTrail = []
+      return { gesture: 'paused', paused: true }
     }
 
     // ---- two hands: zoom by moving them apart or together
@@ -153,8 +240,8 @@ export class GestureEngine {
       const prev = this.lastZoomDist
       this.lastZoomDist = d
       this.quietUntil = t + 400
-      if (prev && d > 0.02) return { gesture: 'zoom', zoom: clamp(prev / d, 0.85, 1.18) }
-      return { gesture: 'zoom' }
+      if (prev && d > 0.02) return { gesture: 'zoom', zoom: clamp(prev / d, 0.85, 1.18), paused: false }
+      return { gesture: 'zoom', paused: false }
     }
     this.lastZoomDist = null
 
@@ -173,11 +260,11 @@ export class GestureEngine {
           this.swipeCooldownUntil = t + 900
           this.swipeTrail = []
           this.quietUntil = t + 300
-          return { gesture: 'swipe', swipe: dx > 0 ? 1 : -1 }
+          return { gesture: 'swipe', swipe: dx > 0 ? 1 : -1, paused: false }
         }
       }
     }
-    if (t < this.quietUntil) return { gesture: 'hand' }
+    if (t < this.quietUntil) return { gesture: 'hand', paused: false }
 
     // ---- open / close → explode, twist → angle; both smoothed so the model glides
     const target = this.explodeFor(openness(h))
@@ -186,7 +273,10 @@ export class GestureEngine {
     if (Math.abs(target - e) < 0.006) e = target
     this.explode = Math.min(1, Math.max(0, e))
     const twist = this.twistF.filter(twistFor(handRoll(h)), t)
-    return { gesture: 'hand', explode: this.explode, twist }
+    this.lastTwist = twist
+    this.history.push({ t, explode: this.explode, twist })
+    while (this.history.length && this.history[0].t < t - 1500) this.history.shift()
+    return { gesture: 'hand', explode: this.explode, twist, paused: false }
   }
 }
 

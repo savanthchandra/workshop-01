@@ -101,6 +101,7 @@ function Platform({ live }: { live: LiveControls | null }) {
 const MIN_DIST = 2.5
 const MAX_DIST = 17
 const MAX_POLAR = Math.PI / 2.05
+const TOP_PHI = 0.12 // nearly straight down
 
 /**
  * Hand control → orbit camera. The view on screen when hand control starts is the starting position;
@@ -141,8 +142,10 @@ function HandCamera({ cam }: { cam: MutableRefObject<HandCam> }) {
     applied.current += d * 0.25
     appliedTilt.current += dt * 0.25
     sph.theta = base.current - applied.current
-    // up/down: hand higher = look down from above, lower = from the side (never under the floor)
-    sph.phi = Math.min(MAX_POLAR, Math.max(0.12, basePhi.current + appliedTilt.current))
+    // up/down: hand higher = towards the top view, lower = towards floor level; each way uses all the room it has
+    const t = appliedTilt.current
+    const room = t < 0 ? basePhi.current - TOP_PHI : MAX_POLAR - basePhi.current
+    sph.phi = Math.min(MAX_POLAR, Math.max(TOP_PHI, basePhi.current + t * room))
     sph.radius = Math.min(MAX_DIST, Math.max(MIN_DIST, sph.radius * Math.exp(zl)))
     off.setFromSpherical(sph)
     camera.position.copy(controls.target).add(off)

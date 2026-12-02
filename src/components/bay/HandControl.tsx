@@ -9,7 +9,7 @@ export interface HandCam {
   active: boolean
   /** model angle from the starting position (radians) */
   yaw: number
-  /** up/down tilt from the starting view (radians, + = more from the side) */
+  /** up/down tilt: -1 top view … 0 start … +1 floor level */
   pitch: number
   /** take the current view as the starting position (0°) */
   resetBase: boolean
@@ -225,8 +225,9 @@ export function HandControl({ explode, onExplode, cam, allowSwipe, onSwipe, onAc
       if (out.tilt !== undefined) cam.current.pitch = out.tilt
       if (out.explode !== undefined && out.twist !== undefined && out.tilt !== undefined) {
         const deg = Math.round((out.twist * 180) / Math.PI / 5) * 5
-        const up = -Math.round((out.tilt * 180) / Math.PI / 5) * 5 // + = looking from higher up
-        const r = `✋ ${Math.round(out.explode * 100)}% · ↻ ${deg > 0 ? '+' : ''}${deg}° · ⇅ ${up > 0 ? '+' : ''}${up}°`
+        const tl = Math.round(out.tilt * 100)
+        const tilt = tl === 0 ? '⇅ 0' : tl < 0 ? `▲ ${-tl}%` : `▼ ${tl}%`
+        const r = `✋ ${Math.round(out.explode * 100)}% · ↻ ${deg > 0 ? '+' : ''}${deg}° · ${tilt}`
         setReadout(r)
       }
       const hy = out.handY ?? null
@@ -315,6 +316,9 @@ export function HandControl({ explode, onExplode, cam, allowSwipe, onSwipe, onAc
         )}
         {phase === 'running' && (
           <div className="tilt-gauge" title="Hand height: higher = look from above, lower = from the side">
+            <span className="tilt-lbl top">▲ TOP</span>
+            <span className="tilt-lbl bot">▼ SIDE</span>
+            <span className="tilt-band" style={{ top: `${(engine.current.neutralY - 0.15) * 100}%`, height: '30%' }} />
             <span className="tilt-zero" style={{ top: `${engine.current.neutralY * 100}%` }} />
             {handY !== null && !paused && <span className="tilt-dot" style={{ top: `${Math.min(98, Math.max(2, handY * 100))}%` }} />}
           </div>

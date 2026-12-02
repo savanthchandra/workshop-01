@@ -35,7 +35,7 @@ export interface GestureOut {
   explode?: number
   /** model angle from the starting position (radians); undefined = keep it where it is */
   twist?: number
-  /** up/down tilt from the starting view (radians, + = lower / more from the side); undefined = keep */
+  /** up/down tilt from the starting view, -1 (top view) … 0 (start) … +1 (side view, floor level); undefined = keep */
   tilt?: number
   /** palm height in the camera picture (0 top … 1 bottom), for the on-screen gauge */
   handY?: number
@@ -154,15 +154,14 @@ export function palmCenter(h: Pt[]): Pt {
 }
 
 /** Hand angle → model angle, with a small dead zone around upright so 0° is easy to hit. */
-// tilt: hand height vs. your starting height; ±28% of the picture height = full tilt (±55°)
-const TILT_DEADZONE = 0.04
-const TILT_RANGE = 0.28
-export const TILT_MAX = 55 * DEG
+// tilt: hand height vs. your starting height; ±15% of the picture height = all the way (top view / floor level)
+const TILT_DEADZONE = 0.03
+const TILT_RANGE = 0.15
 
-/** Hand height change (+ = lower) → tilt angle, with a small dead zone so the start view is easy to keep. */
+/** Hand height change (+ = lower) → tilt -1…+1, with a small dead zone so the start view is easy to keep. */
 export function tiltFor(dy: number): number {
   const u = clamp((Math.abs(dy) - TILT_DEADZONE) / (TILT_RANGE - TILT_DEADZONE), 0, 1)
-  return Math.sign(dy) * TILT_MAX * u
+  return Math.sign(dy) * u
 }
 
 export function twistFor(roll: number): number {

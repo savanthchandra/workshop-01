@@ -850,10 +850,3 @@ button { cursor: pointer; background: none; border: none; }
 .thumb-hold { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); width: 70%; padding: 8px 10px; border-radius: 8px; background: rgba(2, 10, 18, .85); border: 1px solid rgba(255, 181, 71, .7); text-align: center; }
 .thumb-hold .mono { font-size: 11px; letter-spacing: .1em; color: var(--amber); }
 .thumb-hold i { display: block; height: 4px; margin-top: 6px; border-radius: 2px; background: var(--amber); box-shadow: 0 0 8px var(--amber); transition: width .06s linear; }
-.tilt-gauge { position: absolute; right: 8px; top: 4px; bottom: 4px; width: 8px; border-radius: 4px; background: rgba(63, 224, 255, .12); border: 1px solid rgba(63, 224, 255, .35); }
-.tilt-band { position: absolute; left: 0; right: 0; background: rgba(63, 224, 255, .28); border-radius: 4px; }
-.tilt-lbl { position: absolute; right: 12px; font-family: var(--f-mono); font-size: 9px; color: var(--cyan); white-space: nowrap; text-shadow: 0 0 4px #000; }
-.tilt-lbl.top { top: 0; }
-.tilt-lbl.bot { bottom: 18px; }
-.tilt-zero { position: absolute; left: -5px; right: -5px; height: 2px; margin-top: -1px; background: var(--dim); }
-.tilt-dot { position: absolute; left: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--cyan); box-shadow: 0 0 8px var(--cyan); transition: top .05s linear; }

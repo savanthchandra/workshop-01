@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react'
-import { DEFAULT_CALIB, GestureEngine, median, openness, palmCenter, type Gesture, type Pt, type Pt3 } from '../../lib/handGestures'
+import { DEFAULT_CALIB, GestureEngine, median, openness, type Gesture, type Pt, type Pt3 } from '../../lib/handGestures'
 import { loadHandTracker } from '../../lib/handTracker'
 import { sfx } from '../../lib/sfx'
 
@@ -9,8 +9,6 @@ export interface HandCam {
   active: boolean
   /** model angle from the starting position (radians) */
   yaw: number
-  /** up/down tilt: -1 top view … 0 start … +1 floor level */
-  pitch: number
   /** take the current view as the starting position (0°) */
   resetBase: boolean
   /** zoom waiting to be applied (log of the factor, so moves add up) */
@@ -71,9 +69,6 @@ export function HandControl({ explode, onExplode, cam, allowSwipe, onSwipe, onAc
   const phaseStart = useRef(0)
   const samples = useRef<number[]>([])
   const openSample = useRef(DEFAULT_CALIB.open)
-  const heightSamples = useRef<number[]>([])
-  const [handY, setHandY] = useState<number | null>(null)
-  const handYRef = useRef<number | null>(null)
   const lastSent = useRef(explode)
   const gestureRef = useRef<Gesture>('none')
 
@@ -113,13 +108,9 @@ export function HandControl({ explode, onExplode, cam, allowSwipe, onSwipe, onAc
       setTimeout(() => setFlash(null), 3500)
     }
     engine.current.setExplode(live.current.explode)
-    // the height you held your open hand at during calibration = the starting view
-    engine.current.neutralY = heightSamples.current.length ? median(heightSamples.current) : 0.55
-    heightSamples.current = []
     setPaused(false)
     // whatever view is on screen now is the starting position: fingers up = this angle
     cam.current.yaw = 0
-    cam.current.pitch = 0
     cam.current.resetBase = true
     cam.current.active = true
     sfx.confirm()
@@ -178,10 +169,7 @@ export function HandControl({ explode, onExplode, cam, allowSwipe, onSwipe, onAc
         const el = now - phaseStart.current
         setCountdown(Math.max(0, Math.ceil((READY_MS + SAMPLE_MS - el) / 1000)))
         setNoHand(el > READY_MS && hands.length === 0)
-        if (el > READY_MS && hands.length === 1) {
-          samples.current.push(openness(hands[0]))
-          if (ph === 'calib-open') heightSamples.current.push(palmCenter(hands[0]).y)
-        }
+        if (el > READY_MS && hands.length === 1) samples.current.push(openness(hands[0]))
         if (el > READY_MS + SAMPLE_MS) {
           if (samples.current.length < 5) {
             // no hand seen: give it more time
@@ -222,18 +210,10 @@ export function HandControl({ explode, onExplode, cam, allowSwipe, onSwipe, onAc
         live.current.onExplode(out.explode)
       }
       if (out.twist !== undefined) cam.current.yaw = out.twist
-      if (out.tilt !== undefined) cam.current.pitch = out.tilt
-      if (out.explode !== undefined && out.twist !== undefined && out.tilt !== undefined) {
+      if (out.explode !== undefined && out.twist !== undefined) {
         const deg = Math.round((out.twist * 180) / Math.PI / 5) * 5
-        const tl = Math.round(out.tilt * 100)
-        const tilt = tl === 0 ? '⇅ 0' : tl < 0 ? `▲ ${-tl}%` : `▼ ${tl}%`
-        const r = `✋ ${Math.round(out.explode * 100)}% · ↻ ${deg > 0 ? '+' : ''}${deg}° · ${tilt}`
+        const r = `✋ EXPLODE ${Math.round(out.explode * 100)}% · ↻ ${deg > 0 ? '+' : ''}${deg}°`
         setReadout(r)
-      }
-      const hy = out.handY ?? null
-      if (hy === null ? handYRef.current !== null : handYRef.current === null || Math.abs(hy - handYRef.current) > 0.01) {
-        handYRef.current = hy
-        setHandY(hy)
       }
       if (out.zoom) cam.current.zoomLog += Math.log(out.zoom)
       if (out.swipe) {
@@ -314,15 +294,6 @@ export function HandControl({ explode, onExplode, cam, allowSwipe, onSwipe, onAc
             <button className="hand-skip" onClick={skipCalib}>skip</button>
           </div>
         )}
-        {phase === 'running' && (
-          <div className="tilt-gauge" title="Hand height: higher = look from above, lower = from the side">
-            <span className="tilt-lbl top">▲ TOP</span>
-            <span className="tilt-lbl bot">▼ SIDE</span>
-            <span className="tilt-band" style={{ top: `${(engine.current.neutralY - 0.15) * 100}%`, height: '30%' }} />
-            <span className="tilt-zero" style={{ top: `${engine.current.neutralY * 100}%` }} />
-            {handY !== null && !paused && <span className="tilt-dot" style={{ top: `${Math.min(98, Math.max(2, handY * 100))}%` }} />}
-          </div>
-        )}
         {phase === 'running' && thumbHold !== null && (
           <div className="thumb-hold">
             <span className="mono">👍 {thumbHold >= 1 ? (paused ? 'PAUSED' : 'RESUMED') : paused ? 'HOLD TO RESUME' : 'HOLD TO PAUSE'}</span>
@@ -337,10 +308,9 @@ export function HandControl({ explode, onExplode, cam, allowSwipe, onSwipe, onAc
       {phase === 'running' && (
         <div className="hand-help mono">
           <span>✋↔✊ explode</span>
-          <span>↺↻ twist · turn</span>
-          <span>⇅ hand height · tilt</span>
+          <span>↺↻ twist hand · turn (fingers up = start, ~55° = back side)</span>
           <span>🙌 zoom</span>
-          <span>👍 hold · pause</span>
+          <span>👍 hold · pause / resume</span>
           {allowSwipe && <span>↔ swipe · step</span>}
           <button onClick={recalibrate}>recalibrate</button>
         </div>

@@ -1,7 +1,6 @@
 // Turns the 21 hand points from MediaPipe into Project Bay gestures:
 //   open hand ↔ fist      → explode amount (fully open = fully apart, fist = assembled)
 //   twist hand like a knob → model angle (fingers straight up = starting angle)
-//   raise / lower hand     → tilt: higher = look down from above, lower = side view (start height = starting view)
 //   quick sideways swipe  → next / previous build step
 //   two hands apart/close → zoom
 //   👍 thumbs up (hold)    → pause / resume: while paused, moving your hand changes nothing
@@ -35,10 +34,6 @@ export interface GestureOut {
   explode?: number
   /** model angle from the starting position (radians); undefined = keep it where it is */
   twist?: number
-  /** up/down tilt from the starting view, -1 (top view) … 0 (start) … +1 (side view, floor level); undefined = keep */
-  tilt?: number
-  /** palm height in the camera picture (0 top … 1 bottom), for the on-screen gauge */
-  handY?: number
   /** zoom factor: < 1 moves the camera closer */
   zoom?: number
   /** +1 next step, -1 previous step */
@@ -154,16 +149,6 @@ export function palmCenter(h: Pt[]): Pt {
 }
 
 /** Hand angle → model angle, with a small dead zone around upright so 0° is easy to hit. */
-// tilt: hand height vs. your starting height; ±15% of the picture height = all the way (top view / floor level)
-const TILT_DEADZONE = 0.03
-const TILT_RANGE = 0.15
-
-/** Hand height change (+ = lower) → tilt -1…+1, with a small dead zone so the start view is easy to keep. */
-export function tiltFor(dy: number): number {
-  const u = clamp((Math.abs(dy) - TILT_DEADZONE) / (TILT_RANGE - TILT_DEADZONE), 0, 1)
-  return Math.sign(dy) * u
-}
-
 export function twistFor(roll: number): number {
   const u = clamp((Math.abs(roll) - TWIST_DEADZONE) / (TWIST_FULL - TWIST_DEADZONE), 0, 1)
   return Math.sign(roll) * TWIST_MAX * Math.pow(u, TWIST_CURVE)
@@ -213,10 +198,6 @@ export class GestureEngine {
   calib: Calib = { ...DEFAULT_CALIB }
   private explodeF = new OneEuro(0.6, 1.2)
   private twistF = new OneEuro(1.0, 0.8)
-  private tiltF = new OneEuro(1.0, 0.8)
-  private lastTilt = 0
-  /** palm height that counts as the starting view (set from calibration) */
-  neutralY = 0.55
   private explode = 0
   private lastZoomDist: number | null = null
   private quietUntil = 0 // ignore the hand briefly after a zoom or swipe
@@ -226,18 +207,16 @@ export class GestureEngine {
   private thumbSince: number | null = null
   private thumbLastSeen = 0
   private thumbDone = false // already toggled during this thumbs up
-  private thumbRestore: { explode: number; twist: number; tilt: number } | null = null
+  private thumbRestore: { explode: number; twist: number } | null = null
   private lastTwist = 0
-  private history: { t: number; explode: number; twist: number; tilt: number }[] = []
+  private history: { t: number; explode: number; twist: number }[] = []
 
   /** Start explode from where the slider is, so turning hand control on doesn't jump. */
   setExplode(v: number) {
     this.explodeF.reset(v)
     this.twistF.reset(0)
-    this.tiltF.reset(0)
     this.explode = v
     this.lastTwist = 0
-    this.lastTilt = 0
     this.history = []
     this.paused = false
     this.thumbSince = null
@@ -247,7 +226,7 @@ export class GestureEngine {
   private valuesBefore(t: number) {
     const old = this.history.filter((h) => h.t <= t - THUMB_LOOKBACK_MS)
     const v = old.length ? old[old.length - 1] : this.history[0]
-    return v ? { explode: v.explode, twist: v.twist, tilt: v.tilt } : { explode: this.explode, twist: this.lastTwist, tilt: this.lastTilt }
+    return v ? { explode: v.explode, twist: v.twist } : { explode: this.explode, twist: this.lastTwist }
   }
 
   /** Thumbs up handling. Returns an output while it is in charge of the frame, otherwise null. */
@@ -271,11 +250,9 @@ export class GestureEngine {
       if (!this.paused) {
         this.explodeF.reset(r.explode)
         this.twistF.reset(r.twist)
-        this.tiltF.reset(r.tilt)
         this.explode = r.explode
         this.lastTwist = r.twist
-        this.lastTilt = r.tilt
-        return { gesture: 'thumb', paused: false, explode: r.explode, twist: r.twist, tilt: r.tilt, thumbHold: 0 }
+        return { gesture: 'thumb', paused: false, explode: r.explode, twist: r.twist, thumbHold: 0 }
       }
     }
     if (!this.thumbDone && t - this.thumbSince >= THUMB_HOLD_MS) {
@@ -285,11 +262,9 @@ export class GestureEngine {
       // continue (later) from the values before the thumbs up, not from the thumbs-up pose
       this.explodeF.reset(r.explode)
       this.twistF.reset(r.twist)
-      this.tiltF.reset(r.tilt)
       this.explode = r.explode
       this.lastTwist = r.twist
-      this.lastTilt = r.tilt
-      return { gesture: 'thumb', paused: this.paused, toggled: this.paused ? 'pause' : 'resume', explode: r.explode, twist: r.twist, tilt: r.tilt, thumbHold: 1 }
+      return { gesture: 'thumb', paused: this.paused, toggled: this.paused ? 'pause' : 'resume', explode: r.explode, twist: r.twist, thumbHold: 1 }
     }
     // while the thumbs up is held, nothing moves
     return { gesture: 'thumb', paused: this.paused, thumbHold: this.thumbDone ? 1 : Math.min(1, (t - this.thumbSince) / THUMB_HOLD_MS) }
@@ -363,12 +338,10 @@ export class GestureEngine {
     if (Math.abs(target - e) < 0.006) e = target
     this.explode = Math.min(1, Math.max(0, e))
     const twist = this.twistF.filter(twistFor(handRoll(h)), t)
-    const tilt = this.tiltF.filter(tiltFor(c.y - this.neutralY), t)
     this.lastTwist = twist
-    this.lastTilt = tilt
-    this.history.push({ t, explode: this.explode, twist, tilt })
+    this.history.push({ t, explode: this.explode, twist })
     while (this.history.length && this.history[0].t < t - 1500) this.history.shift()
-    return { gesture: 'hand', explode: this.explode, twist, tilt, handY: c.y, paused: false }
+    return { gesture: 'hand', explode: this.explode, twist, paused: false }
   }
 }
 

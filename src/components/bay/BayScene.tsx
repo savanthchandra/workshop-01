@@ -101,7 +101,6 @@ function Platform({ live }: { live: LiveControls | null }) {
 const MIN_DIST = 2.5
 const MAX_DIST = 17
 const MAX_POLAR = Math.PI / 2.05
-const TOP_PHI = 0.12 // nearly straight down
 
 /**
  * Hand control → orbit camera. The view on screen when hand control starts is the starting position;
@@ -113,10 +112,8 @@ function HandCamera({ cam }: { cam: MutableRefObject<HandCam> }) {
   const sph = useMemo(() => new THREE.Spherical(), [])
   const off = useMemo(() => new THREE.Vector3(), [])
   const base = useRef<number | null>(null)
-  const basePhi = useRef(0)
   // the angle we've turned so far, kept unwrapped so passing 180° never flips the long way round
   const applied = useRef(0)
-  const appliedTilt = useRef(0)
   useFrame(() => {
     const c = cam.current
     if (!controls) return
@@ -128,24 +125,16 @@ function HandCamera({ cam }: { cam: MutableRefObject<HandCam> }) {
     sph.setFromVector3(off)
     if (c.resetBase || base.current === null) {
       base.current = sph.theta
-      basePhi.current = sph.phi
       applied.current = 0
-      appliedTilt.current = 0
       c.resetBase = false
     }
     // glide towards the angle your hand sets
     const d = c.yaw - applied.current
-    const dt = c.pitch - appliedTilt.current
     const zl = c.zoomLog * 0.35
     c.zoomLog -= zl
-    if (Math.abs(d) < 1e-4 && Math.abs(dt) < 1e-4 && Math.abs(zl) < 1e-5) return
+    if (Math.abs(d) < 1e-4 && Math.abs(zl) < 1e-5) return
     applied.current += d * 0.25
-    appliedTilt.current += dt * 0.25
     sph.theta = base.current - applied.current
-    // up/down: hand higher = towards the top view, lower = towards floor level; each way uses all the room it has
-    const t = appliedTilt.current
-    const room = t < 0 ? basePhi.current - TOP_PHI : MAX_POLAR - basePhi.current
-    sph.phi = Math.min(MAX_POLAR, Math.max(TOP_PHI, basePhi.current + t * room))
     sph.radius = Math.min(MAX_DIST, Math.max(MIN_DIST, sph.radius * Math.exp(zl)))
     off.setFromSpherical(sph)
     camera.position.copy(controls.target).add(off)

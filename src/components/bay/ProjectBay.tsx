@@ -151,7 +151,7 @@ export default function ProjectBay() {
       window.removeEventListener('keydown', key)
     }
   }, [toggleFullscreen])
-  const handCam = useRef<HandCam>({ active: false, yaw: 0, pitch: 0, resetBase: false, zoomLog: 0 })
+  const handCam = useRef<HandCam>({ active: false, yaw: 0, resetBase: false, zoomLog: 0 })
   const [dronePid, setDronePid] = useState<PidConfig>(DEFAULT_PID)
   const droneStateRef = useRef<DroneState>(createDroneState())
   const droneInputRef = useRef<DroneInput>({ throttle: 0.5, pitch: 0, roll: 0, yaw: 0 })

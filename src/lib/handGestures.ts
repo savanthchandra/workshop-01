@@ -67,7 +67,7 @@ const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y)
 const palmSize = (h: Pt[]) => dist(h[WRIST], h[MIDDLE_KNUCKLE]) || 1e-6
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 
-const THUMB_HOLD_MS = 400 // hold the thumbs up this long to pause / resume
+const THUMB_HOLD_MS = 600 // hold the thumbs up this long to pause / resume
 const THUMB_LOOKBACK_MS = 500 // undo whatever the hand did while forming the thumbs up
 const THUMB_GAP_MS = 220 // a missed frame or two doesn't cancel the hold
 
@@ -91,11 +91,25 @@ const FINGERS = [
 
 /**
  * 👍 from the 3D points, so it works however the hand faces the camera:
- * at least 3 of the 4 fingers curled, the thumb fairly straight and pointing up.
+ * the hand turned on its side (knuckles stacked, index on top, thumb sticking out from the palm), at least 3 of the 4 fingers firmly curled,
+ * the thumb fairly straight, pointing up and the highest point of the hand.
+ * The "on its side" part is what tells it apart from the fist you make to assemble (hand upright).
  */
 export function isThumbsUp3D(w: Pt3[]): boolean {
-  const curled = FINGERS.filter(([a, b, c, d]) => bend(w[0], w[a], w[b]) + bend(w[a], w[b], w[c]) + bend(w[b], w[c], w[d]) > 110).length
+  // hand on its side: wrist → middle knuckle not pointing (nearly) straight up like an upright fist
+  const palm = sub3(w[9], w[0])
+  if (-palm.y / len3(palm) > 0.85) return false
+  // thumb sticks out from the hand (in a 👍 ~60° from the palm direction; resting along a fist: ~0–25°)
+  const th = sub3(w[4], w[2])
+  const cosTP = (th.x * palm.x + th.y * palm.y + th.z * palm.z) / (len3(th) * len3(palm))
+  if (cosTP > 0.75) return false
+  // knuckles stacked: index knuckle clearly above the pinky knuckle
+  const knuckles = sub3(w[5], w[17])
+  if (-knuckles.y / len3(knuckles) < 0.5) return false
+  const curled = FINGERS.filter(([a, b, c, d]) => bend(w[0], w[a], w[b]) + bend(w[a], w[b], w[c]) + bend(w[b], w[c], w[d]) > 140).length
   if (curled < 3) return false
+  // thumb tip is the highest point of the whole hand (by at least 1 cm)
+  if (!w.every((p, i) => i === 4 || i === 3 || p.y > w[4].y + 0.01)) return false
   const thumbStraight = bend(w[2], w[3], w[4]) < 32 // a tucked thumb bends more than this
   const dir = sub3(w[4], w[2])
   const up = -dir.y / len3(dir) // 1 = straight up

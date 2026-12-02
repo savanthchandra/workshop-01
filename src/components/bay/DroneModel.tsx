@@ -1,4 +1,5 @@
 import { Edges } from '@react-three/drei'
+import { useGlide } from './useGlide'
 import { useFrame, type ThreeEvent } from '@react-three/fiber'
 import { useMemo, useRef, type ReactNode } from 'react'
 import * as THREE from 'three'
@@ -140,6 +141,7 @@ function Rotor({
 }
 
 export function DroneModel({ explode, visible, incoming, selected, hovered, onHover, onSelect, live }: Props) {
+  const glide = useGlide(explode)
   const rootRef = useRef<THREE.Group>(null)
   const shadowRef = useRef<THREE.Group>(null)
   const groups = useRef<Record<string, THREE.Group | null>>({})
@@ -162,7 +164,7 @@ export function DroneModel({ explode, visible, incoming, selected, hovered, onHo
       if (!g) continue
       const [ex, ey, ez] = defs[id].explode
       const fly = id === incoming ? Math.pow(1 - incomingT.current, 3) * 1.4 : 0
-      const k = explode + fly
+      const k = glide.current + fly
       g.position.set(ex * k, ey * k, ez * k)
     }
 

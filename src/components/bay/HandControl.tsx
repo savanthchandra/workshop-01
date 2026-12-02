@@ -184,9 +184,9 @@ export function HandControl({ explode, onExplode, cam, allowSwipe, onSwipe, onAc
         gestureRef.current = out.gesture
         setGesture(out.gesture)
       }
-      if (out.explode !== undefined && Math.abs(out.explode - lastSent.current) > 0.004) {
+      if (out.explode !== undefined && Math.abs(out.explode - lastSent.current) > 0.002) {
         lastSent.current = out.explode
-        live.current.onExplode(Math.round(out.explode * 100) / 100)
+        live.current.onExplode(out.explode)
       }
       if (out.twist !== undefined) cam.current.yaw = out.twist
       if (out.explode !== undefined && out.twist !== undefined) {

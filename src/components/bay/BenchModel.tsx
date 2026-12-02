@@ -6,6 +6,7 @@ import { BOARD, BOTTOM_PINS, NODE_H, TOP_PINS, WIRE_COLOR, boardPinLabel, boardP
 import type { Project } from '../../bench/types'
 import type { Part } from '../../types'
 import { imageFor } from '../PartImage'
+import { useGlideState } from './useGlide'
 
 // Workbench pixels → 3D units (200 px = 1 unit), centred on the bench
 const S = 200
@@ -77,7 +78,8 @@ function Wire3D({ a, b, color, seed }: { a: THREE.Vector3; b: THREE.Vector3; col
   )
 }
 
-export function BenchModel({ project, partsById, explode, visible, wired, selected, hovered, onHover, onSelect }: Props) {
+export function BenchModel({ project, partsById, explode: explodeTarget, visible, wired, selected, hovered, onHover, onSelect }: Props) {
+  const explode = useGlideState(explodeTarget)
   const show = (uid: string) => !visible || visible.has(uid)
   const edge = (uid: string) => (uid === selected ? AMBER : uid === hovered ? WHITE : CYAN)
 

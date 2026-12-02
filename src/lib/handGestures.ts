@@ -73,10 +73,51 @@ export function twistFor(roll: number): number {
   return clamp(r * TWIST_GAIN, -TWIST_MAX, TWIST_MAX)
 }
 
+/**
+ * One-Euro filter: steady when the hand is still (kills camera jitter), quick when it moves
+ * (no lag). Standard for hand/VR tracking. Cutoffs are in Hz.
+ */
+export class OneEuro {
+  private x: number | null = null
+  private dx = 0
+  private t = 0
+  private minCutoff: number
+  private beta: number
+  private dCutoff: number
+  constructor(minCutoff = 1.2, beta = 2.5, dCutoff = 1.0) {
+    this.minCutoff = minCutoff
+    this.beta = beta
+    this.dCutoff = dCutoff
+  }
+  private static alpha(cutoff: number, dt: number) {
+    const tau = 1 / (2 * Math.PI * cutoff)
+    return 1 / (1 + tau / dt)
+  }
+  reset(v: number | null = null) {
+    this.x = v
+    this.dx = 0
+  }
+  filter(v: number, tMs: number): number {
+    if (this.x === null) {
+      this.x = v
+      this.t = tMs
+      return v
+    }
+    const dt = Math.max(1e-3, (tMs - this.t) / 1000)
+    this.t = tMs
+    const dv = (v - this.x) / dt
+    this.dx += (dv - this.dx) * OneEuro.alpha(this.dCutoff, dt)
+    const cutoff = this.minCutoff + this.beta * Math.abs(this.dx)
+    this.x += (v - this.x) * OneEuro.alpha(cutoff, dt)
+    return this.x
+  }
+}
+
 export class GestureEngine {
   calib: Calib = { ...DEFAULT_CALIB }
-  private explode: number | null = null
-  private twist = 0
+  private explodeF = new OneEuro(0.6, 1.2)
+  private twistF = new OneEuro(1.0, 0.8)
+  private explode = 0
   private lastZoomDist: number | null = null
   private quietUntil = 0 // ignore the hand briefly after a zoom or swipe
   private swipeTrail: { t: number; x: number; y: number }[] = []
@@ -84,7 +125,8 @@ export class GestureEngine {
 
   /** Start explode from where the slider is, so turning hand control on doesn't jump. */
   setExplode(v: number) {
-    this.explode = v
+    this.explodeF.reset(v)
+    this.twistF.reset(0)
   }
 
   /** Map raw openness to 0..1 using the calibration: ≥80% open = 1, ≤20% = 0. */
@@ -136,11 +178,12 @@ export class GestureEngine {
 
     // ---- open / close → explode, twist → angle; both smoothed so the model glides
     const target = this.explodeFor(openness(h))
-    this.explode = this.explode === null ? target : this.explode + (target - this.explode) * 0.35
+    let e = this.explodeF.filter(target, t)
     // snap the last bit so fully open really reaches 100% (and a fist really reaches 0%)
-    if (Math.abs(target - this.explode) < 0.01) this.explode = target
-    this.twist += (twistFor(handRoll(h)) - this.twist) * 0.3
-    return { gesture: 'hand', explode: this.explode, twist: this.twist }
+    if (Math.abs(target - e) < 0.006) e = target
+    this.explode = Math.min(1, Math.max(0, e))
+    const twist = this.twistF.filter(twistFor(handRoll(h)), t)
+    return { gesture: 'hand', explode: this.explode, twist }
   }
 }
 

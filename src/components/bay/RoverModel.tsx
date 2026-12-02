@@ -1,4 +1,5 @@
 import { Edges } from '@react-three/drei'
+import { useGlide } from './useGlide'
 import { useFrame, type ThreeEvent } from '@react-three/fiber'
 import { useMemo, useRef, type ReactNode } from 'react'
 import * as THREE from 'three'
@@ -109,6 +110,7 @@ function Wheel({ pos, r, w, spin, steer = 0, edge, src, look }: { pos: [number, 
 }
 
 export function RoverModel({ explode, visible, incoming, selected, hovered, onHover, onSelect, live, detail, look = 'holo' }: Props) {
+  const ex = useGlide(explode)
   const spin = useRef(0)
   const head = useRef<THREE.Group>(null)
   const tiltRef = useRef<THREE.Group>(null)
@@ -132,10 +134,12 @@ export function RoverModel({ explode, visible, incoming, selected, hovered, onHo
     for (const [id, g] of Object.entries(groups.current)) {
       if (!g) continue
       const e = defs[id].explode
-      const k = id === incoming ? Math.max(explode, 1 - easeOut(incomingT.current)) * 1.0 : explode * 1.0
-      g.position.x += (e[0] * k - g.position.x) * Math.min(1, dt * 7)
-      g.position.y += (e[1] * k - g.position.y) * Math.min(1, dt * 7)
-      g.position.z += (e[2] * k - g.position.z) * Math.min(1, dt * 7)
+      const k = id === incoming ? Math.max(ex.current, 1 - easeOut(incomingT.current)) : ex.current
+      // explode is already smoothed by useGlide; only the step-change of the incoming part needs easing here
+      const f = id === incoming ? Math.min(1, dt * 7) : 1
+      g.position.x += (e[0] * k - g.position.x) * f
+      g.position.y += (e[1] * k - g.position.y) * f
+      g.position.z += (e[2] * k - g.position.z) * f
     }
   })
 

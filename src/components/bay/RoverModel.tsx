@@ -5,6 +5,7 @@ import { useMemo, useRef, type ReactNode } from 'react'
 import * as THREE from 'three'
 import { ROVER_PARTS } from '../../bay/rover'
 import { DetailPart, type Look } from './DetailPart'
+import { Cables, type WiringView } from './Cables'
 
 export interface LiveControls {
   speed: number // -1..1
@@ -28,6 +29,8 @@ interface Props {
   /** Blender parts by id (from picar-b.glb); missing ids fall back to the simple shapes */
   detail?: Record<string, THREE.Object3D>
   look?: Look
+  /** cables to draw (wiring steps) */
+  wiring?: WiringView
 }
 
 // head parts are modelled in world space in Blender; these move them into the moving head groups
@@ -109,7 +112,7 @@ function Wheel({ pos, r, w, spin, steer = 0, edge, src, look }: { pos: [number, 
   )
 }
 
-export function RoverModel({ explode, visible, incoming, selected, hovered, onHover, onSelect, live, detail, look = 'holo' }: Props) {
+export function RoverModel({ explode, visible, incoming, selected, hovered, onHover, onSelect, live, detail, look = 'holo', wiring }: Props) {
   const ex = useGlide(explode)
   const spin = useRef(0)
   const head = useRef<THREE.Group>(null)
@@ -119,6 +122,7 @@ export function RoverModel({ explode, visible, incoming, selected, hovered, onHo
   const groups = useRef<Record<string, THREE.Group | null>>({})
 
   const defs = useMemo(() => Object.fromEntries(ROVER_PARTS.map((p) => [p.id, p])), [])
+  const explodeDirs = useMemo(() => Object.fromEntries(ROVER_PARTS.map((p) => [p.id, p.explode])), [])
 
   useFrame((_, dt) => {
     if (live) spin.current += live.speed * dt * 8
@@ -169,6 +173,7 @@ export function RoverModel({ explode, visible, incoming, selected, hovered, onHo
 
   return (
     <group position={[0, 0, 0]}>
+      {wiring && <Cables view={wiring} explode={ex} partExplode={explodeDirs} visible={visible} look={look} />}
       {part('chassis', (e) => (
         <>
           <Box size={[2.5, 0.06, 1.15]} pos={[0, 0.55, 0]} edge={e} />

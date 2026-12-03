@@ -51,7 +51,7 @@ export const F450_PARTS: F450PartDef[] = [
       { name: 'U / V / W', desc: '3-phase bullet connectors to 30A ESC (swap any 2 to reverse)' },
     ],
     explode: [0, 0.25, 0],
-    step: 'Mount the four 2212 920KV motors at the arm tips: CW shafts on M1 (FR) & M2 (RL) or per ArduPilot Quad-X table, checking screw length so they never touch stator windings.',
+    step: 'Mount the four 2212 920KV motors at the arm tips: per the ArduPilot Quad-X table motors 1 (front-right) & 2 (rear-left) spin CCW and 3 (front-left) & 4 (rear-right) spin CW, checking screw length so they never touch stator windings.',
   },
   {
     id: 'escs',

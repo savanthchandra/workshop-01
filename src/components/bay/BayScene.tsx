@@ -10,6 +10,7 @@ import { DroneModel, type DroneLiveBridge } from './DroneModel'
 import { F450Model, type F450LiveBridge } from './F450Model'
 import type { HandCam } from './HandControl'
 import { useGlide } from './useGlide'
+import type { WiringView } from './Cables'
 import { RoverModel, type LiveControls } from './RoverModel'
 
 // BASE_URL is '/' locally and '/workshop-01/' on GitHub Pages
@@ -33,6 +34,8 @@ interface Props {
   drone?: { visible: Set<string>; incoming: string | null; live: DroneLiveBridge | null }
   /** Full-size F450 Autonomous GPS Drone + Gazebo waypoint arena */
   f450?: { visible: Set<string>; incoming: string | null; live: F450LiveBridge | null }
+  /** cables on the rover / drones */
+  wiring?: WiringView
   /** rotate / zoom moves from hand control */
   handCam?: MutableRefObject<HandCam>
 }
@@ -224,6 +227,7 @@ export function BayScene(p: Props) {
             onHover={p.onHover}
             onSelect={(id) => p.onSelect(id)}
             live={p.drone.live}
+            wiring={p.wiring}
           />
         ) : p.f450 ? (
           <F450Model
@@ -235,6 +239,7 @@ export function BayScene(p: Props) {
             onHover={p.onHover}
             onSelect={(id) => p.onSelect(id)}
             live={p.f450.live}
+            wiring={p.wiring}
           />
         ) : p.detailed ? (
           <ModelBoundary fallback={<RoverModel {...p} />}>

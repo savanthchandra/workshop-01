@@ -4,6 +4,7 @@ import { useFrame, type ThreeEvent } from '@react-three/fiber'
 import { useMemo, useRef, type ReactNode } from 'react'
 import * as THREE from 'three'
 import { F450_PARTS } from '../../bay/f450'
+import { Cables, type WiringView } from './Cables'
 import { stepF450, type F450Input, type F450State, type Waypoint } from '../../bay/f450Physics'
 
 export interface F450LiveBridge {
@@ -22,6 +23,7 @@ interface Props {
   onHover: (id: string | null) => void
   onSelect: (id: string) => void
   live: F450LiveBridge | null
+  wiring?: WiringView
 }
 
 const CYAN = new THREE.Color('#3fe0ff')
@@ -204,7 +206,7 @@ function MissionArena({ waypoints, activeIdx }: { waypoints: Waypoint[]; activeI
   )
 }
 
-export function F450Model({ explode, visible, incoming, selected, hovered, onHover, onSelect, live }: Props) {
+export function F450Model({ explode, visible, incoming, selected, hovered, onHover, onSelect, live, wiring }: Props) {
   const glide = useGlide(explode)
   const rootRef = useRef<THREE.Group>(null)
   const shadowRef = useRef<THREE.Group>(null)
@@ -214,6 +216,7 @@ export function F450Model({ explode, visible, incoming, selected, hovered, onHov
   const motorSpeeds = useRef<[number, number, number, number]>([0, 0, 0, 0])
 
   const defs = useMemo(() => Object.fromEntries(F450_PARTS.map((p) => [p.id, p])), [])
+  const explodeDirs = useMemo(() => Object.fromEntries(F450_PARTS.map((p) => [p.id, p.explode])), [])
 
   useFrame((_, dt) => {
     if (incoming !== lastIncoming.current) {
@@ -298,6 +301,7 @@ export function F450Model({ explode, visible, incoming, selected, hovered, onHov
       </group>
 
       <group ref={rootRef}>
+        {wiring && <Cables view={wiring} explode={glide} partExplode={explodeDirs} visible={visible} />}
         {/* 1. Bottom PDB Plate */}
         {part('pdb', <Box size={[1.18, 0.07, 1.18]} pos={[0, 0.74, 0]} tone="#092d42" edge={edgeFor('pdb')} />)}
 

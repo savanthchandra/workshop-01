@@ -4,6 +4,7 @@ import { useFrame, type ThreeEvent } from '@react-three/fiber'
 import { useMemo, useRef, type ReactNode } from 'react'
 import * as THREE from 'three'
 import { DRONE_PARTS } from '../../bay/drone'
+import { Cables, type WiringView } from './Cables'
 import { stepDrone, type DroneInput, type DroneState, type PidConfig } from '../../bay/dronePhysics'
 
 export interface DroneLiveBridge {
@@ -21,6 +22,7 @@ interface Props {
   onHover: (id: string | null) => void
   onSelect: (id: string) => void
   live: DroneLiveBridge | null
+  wiring?: WiringView
 }
 
 const CYAN = new THREE.Color('#3fe0ff')
@@ -140,7 +142,7 @@ function Rotor({
   )
 }
 
-export function DroneModel({ explode, visible, incoming, selected, hovered, onHover, onSelect, live }: Props) {
+export function DroneModel({ explode, visible, incoming, selected, hovered, onHover, onSelect, live, wiring }: Props) {
   const glide = useGlide(explode)
   const rootRef = useRef<THREE.Group>(null)
   const shadowRef = useRef<THREE.Group>(null)
@@ -150,6 +152,7 @@ export function DroneModel({ explode, visible, incoming, selected, hovered, onHo
   const motorSpeeds = useRef<[number, number, number, number]>([0, 0, 0, 0])
 
   const defs = useMemo(() => Object.fromEntries(DRONE_PARTS.map((p) => [p.id, p])), [])
+  const explodeDirs = useMemo(() => Object.fromEntries(DRONE_PARTS.map((p) => [p.id, p.explode])), [])
 
   useFrame((_, dt) => {
     // 1. Fly-in animation for assemble mode
@@ -235,6 +238,7 @@ export function DroneModel({ explode, visible, incoming, selected, hovered, onHo
       </group>
 
       <group ref={rootRef} position={[0, 0.25, 0]}>
+        {wiring && <Cables view={wiring} explode={glide} partExplode={explodeDirs} visible={visible} />}
         {/* 1. X-Frame micro chassis */}
         {part(
           'frame',

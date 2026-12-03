@@ -5,12 +5,14 @@ import { createDroneState, DEFAULT_PID, type DroneInput, type DroneState, type P
 import { F450_PARTS, type F450PartDef } from '../../bay/f450'
 import { createF450State, MISSIONS, type F450Input, type F450State, type Waypoint } from '../../bay/f450Physics'
 import { ROVER_PARTS } from '../../bay/rover'
+import { DRONE_WIRING, F450_WIRING, ROVER_WIRING } from '../../bay/wiring'
 import { sfx } from '../../lib/sfx'
 import { useBench } from '../../store/useBench'
 import { useLab } from '../../store/useLab'
 import { STATUS_LABEL, type Part, type Status } from '../../types'
 import { PartImage } from '../PartImage'
 import { BayScene } from './BayScene'
+import type { WiringView } from './Cables'
 import { DroneHud } from './DroneHud'
 import { F450Hud } from './F450Hud'
 import { GoLive } from './GoLive'
@@ -118,6 +120,7 @@ export default function ProjectBay() {
   const [detailed, setDetailed] = useState(true)
   const [look, setLook] = useState<'holo' | 'real'>('holo')
   const [handOn, setHandOn] = useState(false)
+  const [wiresOn, setWiresOn] = useState(true)
   // full-screen hologram: the 3D view (with its overlays) fills the whole screen
   const stageRef = useRef<HTMLDivElement>(null)
   const [fullscreen, setFullscreen] = useState(false)
@@ -218,8 +221,20 @@ export default function ProjectBay() {
 
   // ---- steps for the current subject
   const bSteps = useMemo(() => (project ? benchSteps(project, partsById) : []), [project, partsById])
-  const stepCount = isRover ? ROVER_PARTS.length : isDrone ? DRONE_PARTS.length : isF450 ? F450_PARTS.length : bSteps.length
+  // rover / drones: one step per part, then the wiring steps
+  const wiringSteps = isRover ? ROVER_WIRING : isDrone ? DRONE_WIRING : isF450 ? F450_WIRING : []
+  const partCount = isRover ? ROVER_PARTS.length : isDrone ? DRONE_PARTS.length : isF450 ? F450_PARTS.length : bSteps.length
+  const stepCount = partCount + wiringSteps.length
   const curStep = Math.min(step, stepCount - 1)
+  const wireIdx = mode === 'assemble' && curStep >= partCount ? curStep - partCount : -1
+  const wireStep = wireIdx >= 0 ? wiringSteps[wireIdx] : undefined
+  const wiringView = useMemo<WiringView>(
+    () =>
+      mode === 'assemble'
+        ? { steps: wiringSteps, shown: wireIdx + 1, active: wireIdx }
+        : { steps: wiringSteps, shown: wiresOn ? wiringSteps.length : 0, active: -1 },
+    [mode, wiringSteps, wireIdx, wiresOn],
+  )
 
   // ---- what's visible
   const roverVisible = useMemo(() => (mode === 'assemble' ? new Set(ROVER_PARTS.slice(0, curStep + 1).map((p) => p.id)) : ALL_ROVER), [mode, curStep])
@@ -244,11 +259,11 @@ export default function ProjectBay() {
   const focusId =
     mode === 'assemble'
       ? isRover
-        ? ROVER_PARTS[curStep].id
+        ? ROVER_PARTS[curStep]?.id ?? null
         : isDrone
-          ? DRONE_PARTS[curStep].id
+          ? DRONE_PARTS[curStep]?.id ?? null
           : isF450
-            ? F450_PARTS[curStep].id
+            ? F450_PARTS[curStep]?.id ?? null
             : bSteps[curStep]?.uid ?? null
       : selected
 
@@ -261,8 +276,8 @@ export default function ProjectBay() {
     : !isDrone && !isF450 && focusId && focusId !== 'board'
       ? partsById.get(project!.placed.find((p) => p.uid === focusId)?.partId ?? '')
       : undefined
-  const stepTitle = isRover ? roverDef?.name : isDrone ? droneDef?.name : isF450 ? f450Def?.name : bSteps[curStep]?.title
-  const stepText = isRover ? roverDef?.step : isDrone ? droneDef?.step : isF450 ? f450Def?.step : bSteps[curStep]?.text
+  const stepTitle = wireStep ? wireStep.name : isRover ? roverDef?.name : isDrone ? droneDef?.name : isF450 ? f450Def?.name : bSteps[curStep]?.title
+  const stepText = wireStep ? wireStep.step : isRover ? roverDef?.step : isDrone ? droneDef?.step : isF450 ? f450Def?.step : bSteps[curStep]?.text
 
   const onHandSwipe = (dir: 1 | -1) => {
     if (dir > 0) sfx.confirm()
@@ -337,7 +352,7 @@ export default function ProjectBay() {
               </div>
               <div className="bay-list">
                 {mode === 'assemble'
-                  ? (isRover ? ROVER_PARTS.map((p) => p.name) : isDrone ? DRONE_PARTS.map((p) => p.name) : isF450 ? F450_PARTS.map((p) => p.name) : bSteps.map((s) => s.title)).map((name, i) => (
+                  ? [...(isRover ? ROVER_PARTS.map((p) => p.name) : isDrone ? DRONE_PARTS.map((p) => p.name) : isF450 ? F450_PARTS.map((p) => p.name) : bSteps.map((s) => s.title)), ...wiringSteps.map((w) => `⚡ ${w.name}`)].map((name, i) => (
                       <button key={i} className={`rail-opt ${i === curStep ? 'on' : ''} ${i < curStep ? 'done' : ''}`} onClick={() => setStep(i)}>
                         <span>
                           <span className="mono dim" style={{ fontSize: 10, marginRight: 6 }}>
@@ -417,7 +432,7 @@ export default function ProjectBay() {
               key={subject} // fresh camera framing for each project
               explode={explode}
               visible={roverVisible}
-              incoming={mode === 'assemble' && isRover ? ROVER_PARTS[curStep].id : null}
+              incoming={mode === 'assemble' && isRover ? ROVER_PARTS[curStep]?.id ?? null : null}
               selected={focusId}
               hovered={hovered}
               onHover={setHovered}
@@ -431,7 +446,7 @@ export default function ProjectBay() {
                 isDrone
                   ? {
                       visible: droneVisible,
-                      incoming: mode === 'assemble' ? DRONE_PARTS[curStep].id : null,
+                      incoming: mode === 'assemble' ? DRONE_PARTS[curStep]?.id ?? null : null,
                       live: mode === 'live' ? droneLive : null,
                     }
                   : undefined
@@ -440,22 +455,38 @@ export default function ProjectBay() {
                 isF450
                   ? {
                       visible: f450Visible,
-                      incoming: mode === 'assemble' ? F450_PARTS[curStep].id : null,
+                      incoming: mode === 'assemble' ? F450_PARTS[curStep]?.id ?? null : null,
                       live: mode === 'live' ? f450Live : null,
                     }
                   : undefined
               }
               handCam={handCam}
+              wiring={wiringSteps.length ? wiringView : undefined}
             />
-            {isRover && (
+            {(isRover || isDrone || isF450) && (
               <div className="view-toggles">
+                {isRover && (
+                  <>
+                    <div className="seg">
+                      <button className={detailed ? 'on' : ''} onClick={() => setDetailed(true)}>DETAILED</button>
+                      <button className={!detailed ? 'on' : ''} onClick={() => setDetailed(false)}>SIMPLE</button>
+                    </div>
+                    <div className="seg">
+                      <button className={look === 'holo' ? 'on' : ''} onClick={() => setLook('holo')} disabled={!detailed}>HOLO</button>
+                      <button className={look === 'real' ? 'on' : ''} onClick={() => setLook('real')} disabled={!detailed}>REAL</button>
+                    </div>
+                  </>
+                )}
                 <div className="seg">
-                  <button className={detailed ? 'on' : ''} onClick={() => setDetailed(true)}>DETAILED</button>
-                  <button className={!detailed ? 'on' : ''} onClick={() => setDetailed(false)}>SIMPLE</button>
-                </div>
-                <div className="seg">
-                  <button className={look === 'holo' ? 'on' : ''} onClick={() => setLook('holo')} disabled={!detailed}>HOLO</button>
-                  <button className={look === 'real' ? 'on' : ''} onClick={() => setLook('real')} disabled={!detailed}>REAL</button>
+                  <button
+                    className={wiresOn ? 'on' : ''}
+                    onClick={() => setWiresOn((w) => !w)}
+                    disabled={mode === 'assemble'}
+                    title={mode === 'assemble' ? 'Wires appear in the wiring steps at the end of the build' : 'Show or hide the cables'}
+                    aria-pressed={wiresOn}
+                  >
+                    ⚡ WIRES {wiresOn ? 'ON' : 'OFF'}
+                  </button>
                 </div>
               </div>
             )}
@@ -550,7 +581,24 @@ export default function ProjectBay() {
                   Suggested order. Follow the official Adeept PiCar-B (Motor HAT V2.0) manual for exact screws and cables.
                 </p>
               )}
-              {focusPart && <PartCard part={focusPart} />}
+              {wireStep && (
+                <div className="sec">
+                  <div className="label">Cables in this step</div>
+                  <div className="wire-list">
+                    {wireStep.cables.map((c, i) => (
+                      <div key={i} className="wire-row">
+                        <span className="wire-sw">
+                          {c.colors.map((col, j) => (
+                            <i key={j} style={{ background: col }} />
+                          ))}
+                        </span>
+                        <span>{c.label}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {focusPart && !wireStep && <PartCard part={focusPart} />}
               {isDrone && droneDef && <DronePartCard part={droneDef} badge="ESP32 DRONE" />}
               {isF450 && f450Def && <DronePartCard part={f450Def} badge="F450 GPS" />}
             </div>

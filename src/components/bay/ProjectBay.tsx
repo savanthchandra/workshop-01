@@ -13,6 +13,7 @@ import { STATUS_LABEL, type Part, type Status } from '../../types'
 import { PartImage } from '../PartImage'
 import { BayScene } from './BayScene'
 import type { WiringView } from './Cables'
+import { registerBay, type Action, type BayBridge } from '../../lib/assistant/bridge'
 import { DroneHud } from './DroneHud'
 import { F450Hud } from './F450Hud'
 import { GoLive } from './GoLive'
@@ -124,18 +125,25 @@ export default function ProjectBay() {
   // full-screen hologram: the 3D view (with its overlays) fills the whole screen
   const stageRef = useRef<HTMLDivElement>(null)
   const [fullscreen, setFullscreen] = useState(false)
+  // when the browser refuses real full screen (e.g. asked by voice, not a click), fill the window instead
+  const [pseudoFs, setPseudoFs] = useState(false)
   const toggleFullscreen = useCallback(() => {
     sfx.click()
+    if (pseudoFs) {
+      setPseudoFs(false)
+      return
+    }
     const el = stageRef.current as (HTMLDivElement & { webkitRequestFullscreen?: () => void }) | null
     const doc = document as Document & { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => void }
     if (document.fullscreenElement || doc.webkitFullscreenElement) {
       if (document.exitFullscreen) void document.exitFullscreen()
       else doc.webkitExitFullscreen?.()
     } else if (el) {
-      if (el.requestFullscreen) void el.requestFullscreen().catch(() => {})
-      else el.webkitRequestFullscreen?.()
+      if (el.requestFullscreen) void el.requestFullscreen().catch(() => setPseudoFs(true))
+      else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen()
+      else setPseudoFs(true)
     }
-  }, [])
+  }, [pseudoFs])
   useEffect(() => {
     const sync = () => {
       const doc = document as Document & { webkitFullscreenElement?: Element }
@@ -143,6 +151,7 @@ export default function ProjectBay() {
     }
     const key = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement
+      if (e.key === 'Escape') setPseudoFs(false)
       if ((e.key === 'f' || e.key === 'F') && !e.metaKey && !e.ctrlKey && !e.altKey && !/INPUT|TEXTAREA|SELECT/.test(t.tagName) && !t.isContentEditable) toggleFullscreen()
     }
     document.addEventListener('fullscreenchange', sync)
@@ -154,6 +163,11 @@ export default function ProjectBay() {
       window.removeEventListener('keydown', key)
     }
   }, [toggleFullscreen])
+  // window-filling hologram: lift the whole zone above the top bar while it's on
+  useEffect(() => {
+    document.body.classList.toggle('pseudo-fs-on', pseudoFs)
+    return () => document.body.classList.remove('pseudo-fs-on')
+  }, [pseudoFs])
   const handCam = useRef<HandCam>({ active: false, yaw: 0, resetBase: false, zoomLog: 0 })
   const [dronePid, setDronePid] = useState<PidConfig>(DEFAULT_PID)
   const droneStateRef = useRef<DroneState>(createDroneState())
@@ -312,6 +326,71 @@ export default function ProjectBay() {
 
   const titleName = isRover ? 'PICAR-B ROVER' : isDrone ? 'ESP32 MINI DRONE' : isF450 ? 'F450 AUTONOMOUS GPS DRONE' : project!.name.toUpperCase()
 
+  // ---- voice assistant bridge: lets HOLO read and drive the bay (always uses the latest render's state)
+  const bridge = useRef<BayBridge | null>(null)
+  bridge.current = {
+    context: () => ({
+      onTurntable: titleName,
+      subject,
+      mode,
+      explode: Math.round(explode * 100) / 100,
+      fullscreen: fullscreen || pseudoFs,
+      wiresShown: wiresOn,
+      selectedPart: selected,
+      buildStep: mode === 'assemble' ? { number: curStep + 1, of: stepCount, title: stepTitle, text: stepText } : null,
+      parts: isRover
+        ? ROVER_PARTS.map((p) => ({ id: p.id, name: p.name, buildStep: p.step, pins: partsById.get(p.armoryId)?.pins.map((x) => `${x.name}: ${x.desc}`) }))
+        : isDrone || isF450
+          ? (isDrone ? DRONE_PARTS : F450_PARTS).map((p) => ({ id: p.id, name: p.name, voltage: p.voltage, description: p.description, pins: p.pins.map((x) => `${x.name}: ${x.desc}`) }))
+          : listItems.map((p) => ({ id: p.id, name: p.name })),
+      wiringSteps: wiringSteps.map((w, i) => ({ id: w.id, stepNumber: partCount + i + 1, name: w.name, cables: w.cables.map((c) => c.label) })),
+      otherModels: ['rover', 'drone', 'f450'].filter((x) => x !== subject),
+    }),
+    run: (a: Action) => {
+      const v = a.value.trim().toLowerCase()
+      switch (a.type) {
+        case 'subject':
+          if (['rover', 'drone', 'f450'].includes(v) && v !== subject) setSubject(v)
+          break
+        case 'mode':
+          if (v === 'inspect' || v === 'assemble' || (v === 'live' && (isRover || isDrone || isF450 || project))) go(v as Mode)
+          break
+        case 'explode': {
+          const n = Number(v)
+          if (Number.isFinite(n)) setExplode(Math.max(0, Math.min(1, n)))
+          break
+        }
+        case 'step': {
+          if (mode !== 'assemble') {
+            setMode('assemble')
+            setExplode(0)
+          }
+          const wi = wiringSteps.findIndex((w) => w.id === v)
+          if (v === 'next') setStep((s) => Math.min(stepCount - 1, s + 1))
+          else if (v === 'prev' || v === 'previous' || v === 'back') setStep((s) => Math.max(0, s - 1))
+          else if (wi >= 0) setStep(partCount + wi)
+          else if (Number.isFinite(Number(v))) setStep(Math.max(0, Math.min(stepCount - 1, Number(v) - 1)))
+          sfx.confirm()
+          break
+        }
+        case 'select':
+          if (listItems.some((p) => p.id === a.value)) {
+            if (mode === 'assemble') setMode('inspect')
+            pick(a.value)
+          }
+          break
+        case 'fullscreen':
+          if ((v === 'on') !== (fullscreen || pseudoFs)) toggleFullscreen()
+          break
+        case 'wires':
+          setWiresOn(v !== 'off')
+          if (v !== 'off' && mode === 'assemble') setMode('inspect')
+          break
+      }
+    },
+  }
+  useEffect(() => registerBay({ context: () => bridge.current!.context(), run: (a) => bridge.current!.run(a) }), [])
+
   return (
     <>
       <div className="grid-bg" />
@@ -427,7 +506,7 @@ export default function ProjectBay() {
               </div>
             </div>
           </div>
-          <div className={`bay-canvas panel ${fullscreen ? 'holo-fs' : ''}`} ref={stageRef}>
+          <div className={`bay-canvas panel ${fullscreen || pseudoFs ? 'holo-fs' : ''} ${pseudoFs ? 'pseudo-fs' : ''}`} ref={stageRef}>
             <BayScene
               key={subject} // fresh camera framing for each project
               explode={explode}
@@ -490,7 +569,7 @@ export default function ProjectBay() {
                 </div>
               </div>
             )}
-            {fullscreen && (
+            {(fullscreen || pseudoFs) && (
               <div className="holo-hud" aria-hidden>
                 <span className="holo-corner tl" />
                 <span className="holo-corner tr" />
@@ -502,8 +581,8 @@ export default function ProjectBay() {
                 </div>
               </div>
             )}
-            <button className="btn fs-btn" onClick={toggleFullscreen} title="Full-screen hologram (F)" aria-pressed={fullscreen}>
-              {fullscreen ? '✕ EXIT FULL SCREEN' : '⛶ FULL SCREEN'}
+            <button className="btn fs-btn" onClick={toggleFullscreen} title="Full-screen hologram (F)" aria-pressed={fullscreen || pseudoFs}>
+              {fullscreen || pseudoFs ? '✕ EXIT FULL SCREEN' : '⛶ FULL SCREEN'}
             </button>
             {hovered && <div className="bay-tip mono">{listItems.find((p) => p.id === hovered)?.name}</div>}
             {project && project.placed.length === 0 && (

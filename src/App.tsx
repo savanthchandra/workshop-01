@@ -5,6 +5,7 @@ import { Workbench } from './components/bench/Workbench'
 import { MissionControl } from './components/mission/MissionControl'
 import { HudBar } from './components/HudBar'
 import { Credits } from './components/Credits'
+import { Assistant } from './components/Assistant'
 import { ShortcutsModal } from './components/ShortcutsModal'
 import { Hub } from './components/Hub'
 import { sfx } from './lib/sfx'
@@ -96,6 +97,7 @@ export default function App() {
         <div className="crt" />
       </div>
       <HudBar zone={zone} onNav={nav} onReplay={() => setBooting(true)} onCredits={() => setCredits(true)} onShortcuts={() => setShortcuts(true)} />
+      {!booting && <Assistant />}
       {credits && <Credits onClose={() => setCredits(false)} />}
       {shortcuts && <ShortcutsModal onClose={() => setShortcuts(false)} />}
       {t.msg && (

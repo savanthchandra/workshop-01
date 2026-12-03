@@ -1,0 +1,19 @@
+# Workshop 01 voice assistant backend: a tiny Cloudflare Worker that holds the Gemini key.
+# Deploy:  cd worker && npm install && npx wrangler login && npx wrangler secret put GEMINI_API_KEY && npx wrangler deploy
+name = "workshop-01-assistant"
+main = "src/index.js"
+compatibility_date = "2025-06-01"
+
+[vars]
+# sites allowed to call this backend (comma-separated)
+ALLOWED_ORIGINS = "https://savanthchandra.github.io,http://localhost:5173,http://localhost:4173"
+# Gemini model; "gemini-flash-latest" always points at Google's newest Flash model
+GEMINI_MODEL = "gemini-flash-latest"
+
+# at most 20 questions a minute per visitor (stops anyone draining your free quota)
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "1001"
+  [ratelimits.simple]
+  limit = 20
+  period = 60

@@ -12,6 +12,7 @@ const GROUPS: { title: string; items: Shortcut[] }[] = [
       { keys: ['?'], action: 'Toggle this keyboard shortcuts sheet' },
       { keys: ['Space'], action: 'Skip boot intro sequence' },
       { keys: ['Esc'], action: 'Close active modal or dialog' },
+      { keys: ['V'], action: 'Talk to HOLO, the voice assistant' },
     ],
   },
   {

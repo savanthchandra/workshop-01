@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { askBrain, getBackend, pingBrain, setBackend, type Turn } from '../lib/assistant/brain'
-import { bayContext, runActions } from '../lib/assistant/bridge'
+import { bayContext, runActions, type Action } from '../lib/assistant/bridge'
 import { parseCommand } from '../lib/assistant/commands'
 import { canListen, listen, speak, stopSpeaking } from '../lib/assistant/speech'
 import { sfx } from '../lib/sfx'
 import { useBench } from '../store/useBench'
 import { useLab } from '../store/useLab'
 import { DRONE_WIRING, F450_WIRING, ROVER_WIRING } from '../bay/wiring'
+import { ROVER_PARTS } from '../bay/rover'
+import { DRONE_PARTS } from '../bay/drone'
+import { F450_PARTS } from '../bay/f450'
 
 type Status = 'idle' | 'listening' | 'thinking' | 'speaking'
 
@@ -20,14 +23,14 @@ const VOICE_KEY = 'workshop-01-assistant-voice'
 /** Everything the AI should know about the site right now. */
 function buildContext() {
   const zone = location.hash.slice(1) || 'hub'
-  const parts = useLab.getState().parts.map((p) => `${p.name} [${p.category}, ${p.status}${p.kit ? `, kit ${p.kit}` : ''}]`)
-  const projects = useBench.getState().projects.map((p) => ({ name: p.name, idea: p.idea, stage: p.stage, parts: p.placed.length }))
+  const parts = useLab.getState().parts.map((p) => `${p.id}: ${p.name} [${p.category}, ${p.status}${p.kit ? `, kit ${p.kit}` : ''}]`)
+  const projects = useBench.getState().projects.map((p) => ({ id: p.id, name: p.name, idea: p.idea, stage: p.stage, parts: p.placed.length }))
   // the 3D models and their wiring steps, so the AI can jump to the right one from anywhere
   const steps = (w: typeof ROVER_WIRING) => w.map((x) => `${x.id}: ${x.name}`)
   const models = {
-    rover: { name: 'PiCar-B rover', wiringSteps: steps(ROVER_WIRING) },
-    drone: { name: 'ESP32 mini drone', wiringSteps: steps(DRONE_WIRING) },
-    f450: { name: 'F450 autonomous GPS drone', wiringSteps: steps(F450_WIRING) },
+    rover: { name: 'PiCar-B rover', partIds: ROVER_PARTS.map((p) => `${p.id}: ${p.name}`), wiringSteps: steps(ROVER_WIRING) },
+    drone: { name: 'ESP32 mini drone', partIds: DRONE_PARTS.map((p) => `${p.id}: ${p.name}`), wiringSteps: steps(DRONE_WIRING) },
+    f450: { name: 'F450 autonomous GPS drone', partIds: F450_PARTS.map((p) => `${p.id}: ${p.name}`), wiringSteps: steps(F450_WIRING) },
   }
   return { zone, projectBay: zone === 'bay' ? bayContext() : null, models3d: models, armoryParts: parts, workbenchProjects: projects }
 }
@@ -67,6 +70,13 @@ export function Assistant() {
     } else setStatus('idle')
   }, [])
 
+  // say so when an action couldn't be done (e.g. a part that doesn't exist), instead of pretending
+  const reportFailed = useCallback((failed: Action[]) => {
+    if (!failed.length) return
+    const what = failed.map((a) => `${a.type} "${a.value}"`).join(', ')
+    setLines((l) => [...l.slice(-30), { who: 'err', text: `I couldn't do that part: ${what} wasn't found.` }])
+  }, [])
+
   const handle = useCallback(
     async (text: string) => {
       const said = text.trim()
@@ -80,7 +90,7 @@ export function Assistant() {
       }
       if (local) {
         sfx.confirm()
-        void runActions(local.actions)
+        void runActions(local.actions).then(reportFailed)
         history.current.push({ role: 'user', text: said }, { role: 'model', text: local.say })
         reply(local.say)
         return
@@ -90,7 +100,7 @@ export function Assistant() {
       try {
         const r = await askBrain(history.current, buildContext())
         history.current.push({ role: 'model', text: r.say })
-        if (r.actions.length) void runActions(r.actions)
+        if (r.actions.length) void runActions(r.actions).then(reportFailed)
         reply(r.say || 'Done.')
       } catch (e) {
         history.current.pop()
@@ -98,7 +108,7 @@ export function Assistant() {
         reply((e as Error).message, 'err')
       }
     },
-    [reply],
+    [reply, reportFailed],
   )
 
   const startListening = useCallback(() => {

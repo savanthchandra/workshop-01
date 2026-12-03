@@ -13,7 +13,8 @@ import { STATUS_LABEL, type Part, type Status } from '../../types'
 import { PartImage } from '../PartImage'
 import { BayScene } from './BayScene'
 import type { WiringView } from './Cables'
-import { registerBay, type Action, type BayBridge } from '../../lib/assistant/bridge'
+import { findByName, registerBay, type Action, type BayBridge } from '../../lib/assistant/bridge'
+import type { Cable } from '../../bay/wiring'
 import { DroneHud } from './DroneHud'
 import { F450Hud } from './F450Hud'
 import { GoLive } from './GoLive'
@@ -105,6 +106,28 @@ function DronePartCard({ part, badge }: { part: DronePartDef | F450PartDef; badg
         </div>
       )}
     </>
+  )
+}
+
+/** Cables that touch one part, with their wire colours. */
+function PartWires({ cables }: { cables: Cable[] }) {
+  if (!cables.length) return null
+  return (
+    <div className="sec">
+      <div className="label">Connections</div>
+      <div className="wire-list">
+        {cables.map((c, i) => (
+          <div key={i} className="wire-row">
+            <span className="wire-sw">
+              {c.colors.map((col, j) => (
+                <i key={j} style={{ background: col }} />
+              ))}
+            </span>
+            <span>{c.label}</span>
+          </div>
+        ))}
+      </div>
+    </div>
   )
 }
 
@@ -246,8 +269,8 @@ export default function ProjectBay() {
     () =>
       mode === 'assemble'
         ? { steps: wiringSteps, shown: wireIdx + 1, active: wireIdx }
-        : { steps: wiringSteps, shown: wiresOn ? wiringSteps.length : 0, active: -1 },
-    [mode, wiringSteps, wireIdx, wiresOn],
+        : { steps: wiringSteps, shown: wiresOn ? wiringSteps.length : 0, active: -1, focus: selected },
+    [mode, wiringSteps, wireIdx, wiresOn, selected],
   )
 
   // ---- what's visible
@@ -290,6 +313,7 @@ export default function ProjectBay() {
     : !isDrone && !isF450 && focusId && focusId !== 'board'
       ? partsById.get(project!.placed.find((p) => p.uid === focusId)?.partId ?? '')
       : undefined
+  const focusCables = mode === 'inspect' && focusId ? wiringSteps.flatMap((w) => w.cables).filter((c) => c.from === focusId || c.to === focusId) : []
   const stepTitle = wireStep ? wireStep.name : isRover ? roverDef?.name : isDrone ? droneDef?.name : isF450 ? f450Def?.name : bSteps[curStep]?.title
   const stepText = wireStep ? wireStep.step : isRover ? roverDef?.step : isDrone ? droneDef?.step : isF450 ? f450Def?.step : bSteps[curStep]?.text
 
@@ -349,9 +373,17 @@ export default function ProjectBay() {
     run: (a: Action) => {
       const v = a.value.trim().toLowerCase()
       switch (a.type) {
-        case 'subject':
-          if (['rover', 'drone', 'f450'].includes(v) && v !== subject) setSubject(v)
+        case 'subject': {
+          if (['rover', 'drone', 'f450'].includes(v)) {
+            if (v !== subject) setSubject(v)
+            break
+          }
+          // a Workbench project, by id or name
+          const pr = findByName(projects, a.value)
+          if (!pr) return false
+          if (pr.id !== subject) setSubject(pr.id)
           break
+        }
         case 'mode':
           if (v === 'inspect' || v === 'assemble' || (v === 'live' && (isRover || isDrone || isF450 || project))) go(v as Mode)
           break
@@ -373,12 +405,16 @@ export default function ProjectBay() {
           sfx.confirm()
           break
         }
-        case 'select':
-          if (listItems.some((p) => p.id === a.value)) {
-            if (mode === 'assemble') setMode('inspect')
-            pick(a.value)
-          }
+        case 'select': {
+          // part id or name, or (rover) its Armory id like r04
+          const it = findByName(listItems, a.value) ?? listItems.find((p) => p.armoryId === a.value)
+          if (!it) return false
+          if (mode !== 'inspect') setMode('inspect')
+          setExplode(0)
+          setWiresOn(true)
+          pick(it.id)
           break
+        }
         case 'fullscreen':
           if ((v === 'on') !== (fullscreen || pseudoFs)) toggleFullscreen()
           break
@@ -692,17 +728,20 @@ export default function ProjectBay() {
               <div className="label c">◉ SCANNING · {droneDef.id.toUpperCase()}</div>
               <h2>{droneDef.name.toUpperCase()}</h2>
               <DronePartCard part={droneDef} badge="ESP32 DRONE" />
+              <PartWires cables={focusCables} />
             </div>
           ) : isF450 && f450Def ? (
             <div key={focusId}>
               <div className="label c">◉ SCANNING · {f450Def.id.toUpperCase()}</div>
               <h2>{f450Def.name.toUpperCase()}</h2>
               <DronePartCard part={f450Def} badge="F450 GPS" />
+              <PartWires cables={focusCables} />
             </div>
           ) : focusPart ? (
             <div key={focusId}>
               <div className="label c">◉ SCANNING · {focusPart.id.toUpperCase()}</div>
               <h2>{(isRover ? roverDef?.name : focusPart.name)?.toUpperCase()}</h2>
+              <PartWires cables={focusCables} />
               <PartCard part={focusPart} />
             </div>
           ) : (

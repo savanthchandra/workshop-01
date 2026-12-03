@@ -8,6 +8,8 @@ export interface WiringView {
   steps: WireStep[]
   shown: number
   active: number
+  /** part whose cables stay bright (the rest dim); null = none */
+  focus?: string | null
 }
 
 interface Props {
@@ -38,7 +40,7 @@ export function Cables({ view, explode, partExplode, visible, look = 'holo' }: P
           <CableMesh
             key={key}
             cable={c}
-            dim={view.active >= 0 && si !== view.active}
+            dim={(view.active >= 0 && si !== view.active) || (!!view.focus && c.from !== view.focus && c.to !== view.focus)}
             explode={explode}
             fromEx={partExplode[c.from] ?? [0, 0, 0]}
             toEx={partExplode[c.to] ?? [0, 0, 0]}

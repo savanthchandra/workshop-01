@@ -23,7 +23,7 @@ You can also control the website by returning actions (they run after you speak)
 - fullscreen: value = on | off
 - wires: value = on | off   (show cables on the model)
 Only use actions when the user asks to see, show, open, go, explode, etc. Combine them when needed
-(e.g. "show me how the F450 GPS connects" -> subject f450, mode assemble, step w-fc).
+(e.g. "show me how the F450 GPS connects" -> nav bay, subject f450, step w-fc; the step action switches to assemble mode by itself). Wiring step ids are listed in CONTEXT models3d.
 Project Bay actions need the bay, so add nav bay first if the user is somewhere else.
 Return JSON only: {"say": "...", "actions": [{"type": "...", "value": "..."}]}`
 
@@ -92,21 +92,33 @@ export default {
       generationConfig: { temperature: 0.6, maxOutputTokens: 2048, responseMimeType: 'application/json', responseSchema: SCHEMA },
     }
 
-    const models = [env.GEMINI_MODEL || 'gemini-flash-latest', 'gemini-2.5-flash'].filter((m, i, a) => a.indexOf(m) === i)
+    // try the chosen model first; if Google says it's busy, slow or missing, fall back to the next one
+    const models = [env.GEMINI_MODEL || 'gemini-flash-latest', 'gemini-2.5-flash', 'gemini-flash-lite-latest', 'gemini-2.5-flash-lite'].filter(
+      (m, i, a) => a.indexOf(m) === i,
+    )
+    const base = env.GEMINI_BASE || 'https://generativelanguage.googleapis.com' // GEMINI_BASE: local testing only
     let lastErr = ''
     for (const model of models) {
-      // GEMINI_BASE is only for local testing against a fake server; normally it's Google's API
-      const base = env.GEMINI_BASE || 'https://generativelanguage.googleapis.com'
-      const res = await fetch(`${base}/v1beta/models/${model}:generateContent`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
-        body: JSON.stringify(payload),
-      })
-      if (res.status === 404) {
-        lastErr = `model ${model} not found`
-        continue // try the fallback model
+      let res
+      try {
+        res = await fetch(`${base}/v1beta/models/${model}:generateContent`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(9000),
+        })
+      } catch {
+        lastErr = `${model} timed out`
+        continue
       }
-      if (res.status === 429) return json({ error: 'Gemini quota reached for now, try again in a bit.' }, 429)
+      if (res.status === 404 || res.status === 503 || res.status === 500) {
+        lastErr = `${model}: ${res.status}`
+        continue
+      }
+      if (res.status === 429) {
+        lastErr = 'Gemini quota reached for now, try again in a bit.'
+        continue
+      }
       if (!res.ok) {
         const t = await res.text()
         if (t.includes('API_KEY_INVALID')) return json({ error: 'The Gemini API key on the backend is not valid.' }, 502)
@@ -125,6 +137,7 @@ export default {
         : []
       return json({ say: String(out.say || '').slice(0, 1200), actions, model })
     }
-    return json({ error: lastErr || 'no model available' }, 502)
+    if (lastErr.startsWith('Gemini quota')) return json({ error: lastErr }, 429)
+    return json({ error: 'Gemini is busy right now, try again in a moment.', detail: lastErr }, 503)
   },
 }

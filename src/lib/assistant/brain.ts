@@ -2,7 +2,7 @@
 import type { Action } from './bridge'
 
 // The deployed Worker's address. Can also be set from the assistant's settings (saved in this browser).
-export const DEFAULT_BACKEND = import.meta.env.DEV ? 'http://localhost:8787' : ''
+export const DEFAULT_BACKEND = 'https://workshop-01-assistant.savanth.workers.dev'
 
 const URL_KEY = 'workshop-01-assistant-url'
 
@@ -37,7 +37,7 @@ export async function askBrain(history: Turn[], context: unknown): Promise<Brain
   const url = getBackend()
   if (!url) throw new Error("My AI brain isn't connected yet. Basic commands still work, like explode, next step, or go to armory.")
   const ctrl = new AbortController()
-  const timer = setTimeout(() => ctrl.abort(), 25000)
+  const timer = setTimeout(() => ctrl.abort(), 45000)
   try {
     const res = await fetch(url, {
       method: 'POST',

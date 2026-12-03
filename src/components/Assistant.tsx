@@ -6,6 +6,7 @@ import { canListen, listen, speak, stopSpeaking } from '../lib/assistant/speech'
 import { sfx } from '../lib/sfx'
 import { useBench } from '../store/useBench'
 import { useLab } from '../store/useLab'
+import { DRONE_WIRING, F450_WIRING, ROVER_WIRING } from '../bay/wiring'
 
 type Status = 'idle' | 'listening' | 'thinking' | 'speaking'
 
@@ -21,7 +22,14 @@ function buildContext() {
   const zone = location.hash.slice(1) || 'hub'
   const parts = useLab.getState().parts.map((p) => `${p.name} [${p.category}, ${p.status}${p.kit ? `, kit ${p.kit}` : ''}]`)
   const projects = useBench.getState().projects.map((p) => ({ name: p.name, idea: p.idea, stage: p.stage, parts: p.placed.length }))
-  return { zone, projectBay: zone === 'bay' ? bayContext() : null, armoryParts: parts, workbenchProjects: projects }
+  // the 3D models and their wiring steps, so the AI can jump to the right one from anywhere
+  const steps = (w: typeof ROVER_WIRING) => w.map((x) => `${x.id}: ${x.name}`)
+  const models = {
+    rover: { name: 'PiCar-B rover', wiringSteps: steps(ROVER_WIRING) },
+    drone: { name: 'ESP32 mini drone', wiringSteps: steps(DRONE_WIRING) },
+    f450: { name: 'F450 autonomous GPS drone', wiringSteps: steps(F450_WIRING) },
+  }
+  return { zone, projectBay: zone === 'bay' ? bayContext() : null, models3d: models, armoryParts: parts, workbenchProjects: projects }
 }
 
 export function Assistant() {
